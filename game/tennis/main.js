@@ -25,7 +25,7 @@
       eye: CAM.tall.eye,
       target: CAM.tall.target
     }),
-    VIEWS = ['俯瞰', '背中', '横', '正面'],
+    VIEWS = ['俯瞰', '背中', '鑑賞'],
     INK = makeInk(ctx),
     rnd = (a, b) => a + (b - a) * Math.random(),
     clamp = (v, a, b) => (v < a ? a : v > b ? b : v),
@@ -95,6 +95,7 @@
     keys: {},
     tap: false, // a swing asked for, with the power it was charged to
     tapPower: 0,
+    tapDir: null,
     holdFrom: null, // when the press that is charging began (ms), or null
     holdOwner: null,
     charge: 0,
@@ -123,7 +124,9 @@
       gone: false
     },
     cam: { z: 0, tz: 0, tx: 0 },
-    view: Math.max(0, Math.min(3, (+q.get('cam') || 1) - 1)), // which of the eyes is chosen (VIEWS)
+    view: Math.max(0, Math.min(2, (+q.get('cam') || 1) - 1)), // which of the eyes is chosen (VIEWS)
+    director: { shot: 'crane', since: 9, cut: true }, // the watching eye: which of its shots it is on, and for how long
+    bigAt: -9,
     eye: null // where the eye is now: { eye, target, fov, near }, on its way to where the chosen one wants it
   };
   window.__game = G;
@@ -150,12 +153,15 @@
       $('pk').textContent = 'スコアアタック';
       $('ph').textContent = '街角テニス';
       $('pb').innerHTML = `<ul class="how">
-  <li><b>ドラッグ</b>移動</li>
+  <li><b>ドラッグ</b>移動。移動中に素早くはじくとダッシュ</li>
   <li><b>タップ</b>打つ。早いと左、遅いと右へ</li>
-  <li><b>長押し→離す</b>溜め打ち。高い球はジャンプスマッシュ</li>
-  <li><b>素早くはじく</b>ダッシュ。遠い球に飛びつく</li>
+  <li><b>フリック↑</b>ドライブ。速く低い。返球が甘くなる</li>
+  <li><b>フリック↓</b>ロブ。相手が前なら決まる。返されても浮き球</li>
+  <li><b>フリック←</b>スライス。左へ曲がり滑る。返球が遅れる</li>
+  <li><b>フリック→</b>トップスピン。右へ曲がり跳ねる。コンボ+2</li>
+  <li><b>長押し→離す</b>溜め打ち。フリックも可。高い球はスマッシュ</li>
 </ul>
-<p class="keys">PC：矢印キーで移動、スペースで打つ（長押しで溜め）、Shiftでダッシュ</p>
+<p class="keys">PC：矢印キーで移動、スペースで打つ、I・K・J・Lで↑↓←→の打ち方（長押しで溜め）、Shiftでダッシュ</p>
 ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       $('pg').textContent = 'タップでスタート';
     } else {
@@ -258,23 +264,40 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     hud();
   }
 
-  // ------------------------------------------------------------ input: drag to move, tap to swing, hold to charge, flick to dash
-  const touch = new Map();
+  // ------------------------------------------------------------ input
+  /* Drag to move. A press that stays put charges; let go to swing. A short quick swipe is a swing too, and the way it goes picks the
+     shot: up a drive, down a lob, left a slice, right a topspin (it may follow a charge). A sudden burst while already dragging is a
+     dash. A second finger, while the first one drags, swings and flicks the same way. */
+  const touch = new Map(),
+    minDim = () => Math.min(window.innerWidth, window.innerHeight),
+    flickDir = (dx, dy) => (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'up' : 'down');
   const beginHold = id => {
     G.holdFrom = performance.now();
     G.holdOwner = id;
     G.maxed = false;
   };
-  const release = id => {
-    if (G.holdOwner !== id || G.holdFrom === null) return;
-    G.tap = true;
-    G.tapPower = G.charge;
+  const dropHold = id => {
+    if (G.holdOwner !== id) return;
     G.holdFrom = null;
     G.holdOwner = null;
     G.charge = 0;
   };
+  /* the swing asked for when a press ends: its power is the charge it built, its shot the way it was flicked */
+  const release = (id, dir) => {
+    const held = G.holdOwner === id && G.holdFrom !== null;
+    G.tap = true;
+    G.tapPower = held ? G.charge : 0;
+    G.tapDir = dir || null;
+    dropHold(id);
+  };
   const tryStart = () => {
     if (G.mode !== 'play' && G.t >= G.startLock) start();
+  };
+  const toDrag = (p, id) => {
+    p.state = 'drag';
+    p.x = p.x0;
+    p.y = p.y0;
+    dropHold(id);
   };
   window.addEventListener(
     'pointerdown',
@@ -286,49 +309,52 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         touch.set(e.pointerId, { swallow: true });
         return;
       }
-      const lead = ![...touch.values()].some(p => p.lead);
-      touch.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), moved: false, lead, hist: [] });
-      beginHold(e.pointerId); // (any press charges; the one that moves stops charging)
+      const now = performance.now(),
+        lead = ![...touch.values()].some(p => p.lead);
+      touch.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: now, lead, state: 'press', fast: false, hist: [{ x: e.clientX, y: e.clientY, t: now }] });
+      beginHold(e.pointerId);
     },
     { passive: false }
   );
   window.addEventListener('pointermove', e => {
     const p = touch.get(e.pointerId);
-    if (!p || p.swallow || !p.lead) return;
+    if (!p || p.swallow) return;
     const now = performance.now(),
-      dx = e.clientX - p.x,
-      dy = e.clientY - p.y,
-      reach = Math.max(36, Math.min(window.innerWidth, window.innerHeight) * 0.11);
-    if (!p.moved && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) > 10) {
-      p.moved = true;
-      if (G.holdOwner === e.pointerId) {
-        G.holdFrom = null;
-        G.holdOwner = null;
-        G.charge = 0;
-      }
+      cx = e.clientX,
+      cy = e.clientY,
+      el = now - p.t,
+      d = Math.hypot(cx - p.x0, cy - p.y0);
+    p.hist.push({ x: cx, y: cy, t: now });
+    while (p.hist.length > 2 && now - p.hist[0].t > 200) p.hist.shift();
+    /* a press that starts to move: straight away and quickly, it may be a flick; after being held still a while, it may be a charged
+       flick; either way it is a swing if the finger lets go soon. Slowly, or still moving after that, it is a drag */
+    if (p.state === 'press' && p.lead && d > 14 && !p.moveAt) {
+      p.moveAt = now;
+      if (el > 110 && el < 150) toDrag(p, e.pointerId);
     }
-    if (p.moved) {
-      const l = Math.hypot(dx, dy),
-        k = Math.min(1, l / reach) / (l || 1);
-      G.stick = [-dy * k, dx * k];
-      // the place the drag is measured from follows the finger, so that turning back is quick
-      if (l > reach * 1.6) {
-        p.x += (dx / l) * (l - reach * 1.6);
-        p.y += (dy / l) * (l - reach * 1.6);
-      }
-      // a quick flick is a dash that way
-      p.hist.push({ x: e.clientX, y: e.clientY, t: now });
-      while (p.hist.length > 2 && now - p.hist[0].t > 90) p.hist.shift();
-      const h0 = p.hist[0],
-        fdt = (now - h0.t) / 1000,
-        fx_ = e.clientX - h0.x,
-        fy_ = e.clientY - h0.y,
-        sp = fdt > 0.015 ? Math.hypot(fx_, fy_) / fdt : 0;
-      if (sp > Math.max(900, Math.min(window.innerWidth, window.innerHeight) * 2.6) && G.dashCool <= 0) {
-        const l2 = Math.hypot(fx_, fy_);
-        G.dashReq = [-fy_ / l2, fx_ / l2];
-        p.hist = [];
-      }
+    if (p.state === 'press' && p.lead && p.moveAt && now - p.moveAt > 240) toDrag(p, e.pointerId);
+    if (p.state !== 'drag') return;
+    const dx = cx - p.x,
+      dy = cy - p.y,
+      reach = Math.max(36, minDim() * 0.11),
+      l = Math.hypot(dx, dy),
+      k = Math.min(1, l / reach) / (l || 1);
+    G.stick = [-dy * k, dx * k];
+    // the place the drag is measured from follows the finger, so that turning back is quick
+    if (l > reach * 1.6) {
+      p.x += (dx / l) * (l - reach * 1.6);
+      p.y += (dy / l) * (l - reach * 1.6);
+    }
+    // a sudden burst mid-drag is a dash that way
+    const h0 = p.hist.find(h => now - h.t <= 90) || p.hist[0],
+      fdt = (now - h0.t) / 1000,
+      fx_ = cx - h0.x,
+      fy_ = cy - h0.y,
+      sp = fdt > 0.015 ? Math.hypot(fx_, fy_) / fdt : 0;
+    if (el > 260 && sp > Math.max(900, minDim() * 2.6) && G.dashCool <= 0) {
+      const l2 = Math.hypot(fx_, fy_);
+      G.dashReq = [-fy_ / l2, fx_ / l2];
+      p.hist = [{ x: cx, y: cy, t: now }];
     }
   });
   const lift = e => {
@@ -337,20 +363,29 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     touch.delete(e.pointerId);
     if (p.swallow) return;
     if (p.lead) G.stick = [0, 0];
-    release(e.pointerId);
+    if (p.state === 'drag') return;
+    // a press that ends: a swing, plain or flicked by how the finger last moved
+    const now = performance.now(),
+      cx = e.clientX,
+      cy = e.clientY,
+      h = p.hist.find(q => now - q.t <= 170) || p.hist[0],
+      dx = cx - h.x,
+      dy = cy - h.y;
+    release(e.pointerId, Math.hypot(dx, dy) >= Math.max(22, minDim() * 0.05) ? flickDir(dx, dy) : null);
   };
   window.addEventListener('pointerup', lift);
   window.addEventListener('pointercancel', lift);
-  const KEYS = { ArrowUp: 'f', KeyW: 'f', ArrowDown: 'b', KeyS: 'b', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' };
+  const KEYS = { ArrowUp: 'f', KeyW: 'f', ArrowDown: 'b', KeyS: 'b', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' },
+    SHOT_KEYS = { Space: 'plain', Enter: 'plain', KeyZ: 'plain', KeyI: 'up', KeyK: 'down', KeyJ: 'left', KeyL: 'right' };
   window.addEventListener('keydown', e => {
     if (KEYS[e.code]) {
       G.keys[KEYS[e.code]] = true;
       e.preventDefault();
-    } else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyZ') {
+    } else if (SHOT_KEYS[e.code]) {
       e.preventDefault();
       if (e.repeat) return;
       if (!playing()) tryStart();
-      else beginHold('key');
+      else beginHold('key:' + SHOT_KEYS[e.code]);
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyX') {
       const k = G.keys,
         f = (k.f ? 1 : 0) - (k.b ? 1 : 0),
@@ -361,7 +396,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   });
   window.addEventListener('keyup', e => {
     if (KEYS[e.code]) G.keys[KEYS[e.code]] = false;
-    else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyZ') release('key');
+    else if (SHOT_KEYS[e.code] && G.holdOwner === 'key:' + SHOT_KEYS[e.code])
+      release('key:' + SHOT_KEYS[e.code], SHOT_KEYS[e.code] === 'plain' ? null : SHOT_KEYS[e.code]);
   });
   const setHour = () => ($('hour').textContent = G.hour === 'day' ? '夕方にする' : '昼にする');
   $('hour').addEventListener('click', e => {
@@ -382,7 +418,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     })
   );
   window.addEventListener('keydown', e => {
-    const n = /^(Digit|Numpad)([1-4])$/.exec(e.code);
+    const n = /^(Digit|Numpad)([1-3])$/.exec(e.code);
     if (n) setView(+n[2] - 1);
     else if (e.code === 'KeyC') setView(G.view + 1);
   });
@@ -423,6 +459,9 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     b.big = 1;
     b.by = 'rival';
     b.winner = false;
+    b.shot = null;
+    b.bounceK = 1;
+    b.chance = false;
     b.fuse = b.th.spec.name === 'bomb' ? 3.4 : null;
     b.p = [rival.st.x - 0.6, 1.5, rival.st.z];
     b.ax = [0, 0, 1];
@@ -487,7 +526,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     if (b.p[1] < r) {
       b.p[1] = r;
       if (b.v[1] < -1.2) {
-        b.v[1] = -b.v[1] * spec.bounce;
+        b.v[1] = -b.v[1] * spec.bounce * (b.bounces === 0 ? b.bounceK || 1 : 1);
         b.v[0] *= 0.8;
         b.v[2] *= 0.8;
         b.bounces++;
@@ -548,7 +587,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       p[2] += v[2] / 30;
       if (p[1] < r) {
         p[1] = r;
-        v[1] = -v[1] * b.th.spec.bounce;
+        v[1] = -v[1] * b.th.spec.bounce * (n === 0 ? b.bounceK || 1 : 1);
         v[0] *= 0.8;
         v[2] *= 0.8;
         n++;
@@ -578,7 +617,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   }
 
   // ------------------------------------------------------------ the two of them
-  const SWING = 0.34;
+  const SWING = 0.34,
+    SHOTS = { up: 'DRIVE', down: 'LOB', left: 'SLICE', right: 'TOPSPIN' };
   /* (keep: they can still run and dash while swinging) */
   const who = [
     { ch: me, s: -1, name: 'me', inp: { move: 0, mz: 0, run: true, face: 0, attack: false, keep: true }, swing: -1, home: [-5.2, 0], cool: 0, trig: 1, power: 0, next: 0, dcool: 0 },
@@ -618,7 +658,10 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   /* the rival's next shot: harder kinds come in as the level rises */
   function rivalShot(b) {
     const lv = playing() ? G.lv : 3,
-      base = Math.max(0.7, 1.1 - 0.07 * lv),
+      prev = b.shot,
+      at = [rival.st.x - 0.4, 2.5, rival.st.z],
+      late = prev === 'left' ? 0.25 : 0, // (a slice leaves them late: their reply comes slower)
+      base = Math.max(0.7, 1.1 - 0.07 * lv) + late,
       kinds = [
         ['normal', 2],
         ['fast', 0.35 * (lv - 1)],
@@ -626,13 +669,27 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         ['lob', lv >= 2 ? 0.3 : 0],
         ['drop', lv >= 3 ? 0.3 : 0]
       ];
+    b.shot = 'rival';
+    b.bounceK = 1;
+    b.chance = false;
+    // a lob they got back is a floater, there to be smashed; a drive mostly gets a weak, short reply
+    if (prev === 'down') {
+      send(b, rnd(-4.8, -3.2), rnd(-1.4, 1.4), 1.75);
+      b.chance = true;
+      say('CHANCE!', at, { size: 0.9, life: 0.8, max: 0.8, col: '#f58a2c' });
+      return;
+    }
+    if (prev === 'up' && Math.random() < 0.7) {
+      send(b, rnd(-3.4, -2.2), rnd(-1.8, 1.8), base + 0.3);
+      say('weak', at, { size: 0.7, life: 0.6, max: 0.6 });
+      return;
+    }
     let r = Math.random() * kinds.reduce((a, k) => a + k[1], 0),
       kind = 'normal';
     for (const k of kinds) if ((r -= k[1]) < 0) {
       kind = k[0];
       break;
     }
-    const at = [rival.st.x - 0.4, 2.5, rival.st.z];
     if (kind === 'fast') {
       send(b, rnd(-6.6, -3.6), rnd(-2.4, 2.4), base * 0.66);
       say('FAST!', at, { size: 0.8, life: 0.7, max: 0.7, col: RED });
@@ -675,23 +732,44 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         tz = clamp(-early * 1.9 - wide * 1.5 + st.z * 0.25, -CZ + 0.4, CZ - 0.4),
         front = clamp((st.x + 5.5) / 3.5, 0, 1), // up at the net it goes down steeper and sooner
         smash = b.p[1] > 1.55 && power > 0.3,
-        hot = G.fever > 0 ? 0.85 : 1;
+        hot = G.fever > 0 ? 0.85 : 1,
+        time = Math.max(0.4, (1.04 - 0.42 * good) * (1 - 0.22 * front) * (1 - 0.4 * power) * hot),
+        dir = smash ? null : w.dir;
+      /* a flick as it is hit picks the shot: up a drive (fast and low), down a lob (high and deep), left a slice (bends left and skids),
+         right a topspin (bends right and kicks up) */
+      b.bounceK = 1;
       if (smash) send(b, 3 + 2.6 * good, tz, Math.max(0.4, 0.55 - 0.12 * power));
-      else
-        send(b, 2.6 + 3.9 * good - 0.8 * front + power * 0.5, tz, Math.max(0.4, (1.04 - 0.42 * good) * (1 - 0.22 * front) * (1 - 0.4 * power) * hot));
-      b.winner = (power >= 0.75 && good >= 0.4) || (smash && power > 0.45) || (G.fever > 0 && good > 0.8);
-      big = good > 0.8 || power >= 0.6 || smash;
-      label = smash ? 'SMASH!' : diving ? 'DIVE!' : power >= 0.75 ? 'POWER!' : good > 0.8 ? 'NICE!' : '';
-      G.combo++;
+      else if (dir === 'up') send(b, 5.4 + 1.2 * good + 0.3 * power, tz * 0.6, Math.max(0.34, time * 0.68));
+      else if (dir === 'down') send(b, 6.5 + 0.6 * good, tz * 0.7, 1.45 + 0.15 * good);
+      else if (dir === 'left' || dir === 'right') {
+        const sd = dir === 'left' ? -1 : 1;
+        send(b, 4.2 + 2 * good, sd * (1.3 + 1.1 * good), time * 1.1, sd * (7 + 5 * power));
+        b.bounceK = sd < 0 ? 0.42 : 1.32;
+      } else send(b, 2.6 + 3.9 * good - 0.8 * front + power * 0.5, tz, time);
+      b.shot = smash ? 'smash' : dir || 'flat';
+      b.chance = false;
+      b.winner =
+        (power >= 0.75 && good >= 0.4) || (smash && power > 0.45) || (G.fever > 0 && good > 0.8) || (dir === 'down' && rival.st.x < 4.3 && good > 0.3);
+      big = good > 0.8 || power >= 0.6 || smash || (dir === 'up' && good > 0.6);
+      label = smash ? 'SMASH!' : dir ? SHOTS[dir] + '!' : diving ? 'DIVE!' : power >= 0.75 ? 'POWER!' : good > 0.8 ? 'NICE!' : '';
+      if (diving && dir) label = 'DIVE ' + label;
+      G.combo += dir === 'right' ? 2 : 1;
       G.hits++;
       G.maxCombo = Math.max(G.maxCombo, G.combo);
-      gain(100 + (good > 0.8 ? 100 : 0) + (smash ? 250 : power >= 0.75 ? 150 : 0) + (diving ? 150 : 0), [b.p[0], b.p[1] + 0.4, b.p[2]]);
-      addGauge(0.09 + (good > 0.8 ? 0.1 : 0) + (smash || power >= 0.75 ? 0.12 : 0) + (diving ? 0.06 : 0));
+      if (big) G.bigAt = G.t;
+      gain(
+        100 + (good > 0.8 ? 100 : 0) + (smash ? 250 : power >= 0.75 ? 150 : 0) + (diving ? 150 : 0) + (dir === 'up' ? 150 : 0),
+        [b.p[0], b.p[1] + 0.4, b.p[2]]
+      );
+      addGauge(0.09 + (good > 0.8 ? 0.1 : 0) + (smash || power >= 0.75 ? 0.12 : 0) + (diving ? 0.06 : 0) + (dir === 'left' ? 0.12 : 0));
       if (G.combo > 0 && G.combo % 5 === 0)
         say(G.combo + ' COMBO!', [st.x + 0.5, 2.3, st.z], { size: 0.9, life: 0.9, max: 0.9, col: '#d83a8c' });
-      G.shots.push({ early: +early.toFixed(2), wide: +wide.toFixed(2), good: +good.toFixed(2), power: +power.toFixed(2), tz: +tz.toFixed(2), smash, diving });
+      G.shots.push({ early: +early.toFixed(2), good: +good.toFixed(2), power: +power.toFixed(2), dir: b.shot, winner: b.winner, vz: +b.v[2].toFixed(2), curve: b.curve });
       if (G.shots.length > 40) G.shots.shift();
-    } else rivalShot(b);
+    } else {
+      rivalShot(b);
+      w.home[0] = rnd(3.0, 6.2); // (where they wait next: up close, a lob goes over them)
+    }
     b.ax = [0, 0, -w.s];
     fx.sparks(b.p[0], b.p[1], b.p[2], 27, big ? 16 : 7, big ? 9 : 5, -w.s, 0);
     w.ch.react('spring', { dur: 0.5, k: big ? 0.7 : 0.35 });
@@ -736,6 +814,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       w.inp.mz = clamp(r, -1, 1) * slow;
       attack = G.tap;
       power = G.tapPower;
+      if (attack) w.dir = G.tapDir;
       if (G.dashReq && G.dashCool <= 0 && st.dash <= 0) {
         w.inp.face = Math.atan2(G.dashReq[1], G.dashReq[0] * 0.8);
         w.inp.dash = true;
@@ -745,6 +824,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       const o = think(w);
       attack = o.want && w.cool <= 0;
       power = w.next;
+      if (attack && isMe) w.dir = [null, null, 'up', 'down', 'left', 'right'][Math.floor(Math.random() * 6)]; // (the demo shows them all)
       if (o.dive && w.dcool <= 0 && st.dash <= 0) {
         w.inp.face = o.dir;
         w.inp.dash = true;
@@ -857,7 +937,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     if (b.on && b.by === 'rival' && b.bounces === 0 && b.dead <= 0 && !b.gone && G.mark <= 0) {
       G.mark = 0.16;
       const l = landing();
-      if (l && l[0] < 0) fx.ring(l[0], 0.08, l[2], 24, 0.18, 0.42, 0.2, 12, 0.03);
+      if (l && l[0] < 0) fx.ring(l[0], 0.08, l[2], b.chance ? 26 : 24, 0.18, b.chance ? 0.8 : 0.42, 0.2, b.chance ? 18 : 12, 0.03);
     }
     court.life.update(dt, G.t);
     fx.update(dt);
@@ -874,9 +954,12 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     c.z += (me.st.z * 0.62 + bz * 0.12 - c.z) * k;
     c.tz += (me.st.z * 0.3 + bz * 0.3 - c.tz) * k;
     c.tx += (bx * 0.1 + (me.st.x + 5.2) * 0.35 - c.tx) * k;
+    if (G.view === 2) direct(dt);
     const want = aim(G.view, b),
-      e = G.eye || (G.eye = { eye: want.eye.slice(), target: want.target.slice(), fov: want.fov }),
-      ke = 1 - Math.exp(-dt * 4.5);
+      cut = G.view === 2 && G.director.cut,
+      e = G.eye && !cut ? G.eye : (G.eye = { eye: want.eye.slice(), target: want.target.slice(), fov: want.fov, near: want.near }),
+      ke = 1 - Math.exp(-dt * (G.view === 2 ? want.follow || 6 : 4.5));
+    G.director.cut = false;
     for (let i = 0; i < 3; i++) {
       e.eye[i] += (want.eye[i] - e.eye[i]) * ke;
       e.target[i] += (want.target[i] - e.target[i]) * ke;
@@ -884,10 +967,35 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     e.fov += (want.fov - e.fov) * ke;
     e.near = (e.near || 0.25) + ((want.near || 0.25) - (e.near || 0.25)) * ke;
   }
-  /* where each of the eyes wants to be. 0 from high behind, the whole court; 1 just behind the player's back; 2 from the pavement on
-     their left, side on; 3 from in front of them, looking back at their face */
+  /* The watching eye cuts between five shots as the play goes, like a broadcast: high over the court and slowly circling between
+     points; over the rival's shoulder as they hit; low in front of the player looking up as the thing comes to them; chasing a great shot
+     close behind it; and low from the pavement, side on to the player, in a long rally. A cut waits a moment after the last one, unless
+     something big happens. */
+  function direct(dt) {
+    const D = G.director,
+      b = G.ball;
+    D.since += dt;
+    let want = D.shot,
+      now = false;
+    if (!b.on || b.dead > 0 || b.gone) want = 'crane';
+    else if (b.by === 'me' && G.t - G.bigAt < 0.12) {
+      want = 'chase';
+      now = true;
+    } else if (b.by === 'rival') {
+      const m = meet(-1);
+      want = m && m.t < 0.6 ? 'hero' : 'rival';
+    } else if (b.by === 'me') want = D.shot === 'chase' && D.since < 0.9 ? 'chase' : G.combo >= 4 ? 'net' : 'rival';
+    if (want !== D.shot && (now || D.since > 0.9)) {
+      D.shot = want;
+      D.since = 0;
+      D.cut = true;
+    }
+  }
+  /* where each of the eyes wants to be: 0 from high behind, the whole court; 1 just behind the player's back; 2 the watching eye */
   function aim(v, b) {
     const st = me.st,
+      rs = rival.st,
+      bp = b.on ? b.p : [st.x + 3, 1, st.z],
       bz = b.on ? b.p[2] : st.z,
       c = G.cam;
     if (v === 1)
@@ -897,22 +1005,53 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         fov: tall ? 60 : 46
       };
     if (v === 2) {
-      // (from the edge of the houses: the trees and posts between are left out of the picture, see `near` in draw)
-      const ez = Math.max(-5.1, st.z - 4.6),
-        d = st.z - ez;
+      const shot = G.director.shot;
+      if (shot === 'rival')
+        return {
+          eye: [rs.x + 2.7, 2.1, rs.z + 0.9],
+          target: [(st.x + bp[0]) / 2, 0.9, (st.z + bp[2]) / 2],
+          fov: tall ? 56 : 44,
+          near: 0.5
+        };
+      if (shot === 'hero')
+        return {
+          eye: [st.x + 3.4, 0.45, st.z + 2.1],
+          target: [st.x - 0.3, 1.15, st.z],
+          fov: tall ? 56 : 44,
+          near: 0.6,
+          follow: 8
+        };
+      if (shot === 'chase' && b.on) {
+        const l = Math.hypot(b.v[0], b.v[2]) || 1,
+          fx_ = b.v[0] / l,
+          fz = b.v[2] / l;
+        return {
+          eye: [bp[0] - fx_ * 2.8, Math.max(0.45, bp[1] + 0.65), bp[2] - fz * 2.8],
+          target: [bp[0] + fx_ * 3, Math.max(0.3, bp[1] - 0.2), bp[2] + fz * 3],
+          fov: tall ? 66 : 52,
+          near: 0.6,
+          follow: 14
+        };
+      }
+      if (shot === 'net') {
+        // (low from the pavement, level with the play, the trees and posts between left out)
+        const mx = st.x + (tall ? 0.25 : 0.9);
+        return {
+          eye: [mx, 0.65, -(CZ + 1.6)],
+          target: [mx, 1.0, st.z * 0.6],
+          fov: tall ? 60 : 50,
+          near: 1.3,
+          follow: 5
+        };
+      }
+      const a = G.t * 0.12;
       return {
-        eye: [st.x + (tall ? 0.15 : 0.6), 1.5, ez],
-        target: [st.x + (tall ? 0.15 : 0.6), 0.9, st.z],
-        fov: clamp((2 * Math.atan((tall ? 2.0 : 1.5) / d) * 180) / Math.PI, 40, tall ? 84 : 66),
-        near: Math.max(0.25, d - 1.4)
+        eye: [Math.cos(a) * 12, 9, Math.sin(a) * 4.3],
+        target: [0, 0.4, 0],
+        fov: tall ? 56 : 44,
+        follow: 3
       };
     }
-    if (v === 3)
-      return {
-        eye: [st.x + 4.0, 1.5, st.z + 0.9],
-        target: [st.x - 0.1, 0.9, st.z],
-        fov: tall ? 52 : 40
-      };
     const base = tall ? CAM.tall : CAM.wide;
     return {
       eye: [base.eye[0] + c.tx * 0.6, base.eye[1], base.eye[2] + c.z],

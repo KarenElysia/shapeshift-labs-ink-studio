@@ -11,11 +11,11 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
       search: 'A painted street seen from behind a kid with a bat. Tap to hit back the balls that fly in, with a flash, speed lines and comic words at each hit. Brush-stroke, pixel-art look in a bright town, by day or at dusk.',
       title: 'Street Slugger', files: ['street/scene.js', 'street/main.js'], hint: '画面をタップ / スペースキーで打ち返す', tally: 'HIT' },
     tennis: {
-      search: 'A tennis score attack on a court chalked on a painted street. Drag to move, tap to swing, hold to charge a smash, flick to dash; hit back balls, ducks, melons and bombs, build combos and a fever. Brush-stroke look with a moving town, four camera angles and day or dusk.',
+      search: 'A tennis score attack on a court chalked on a painted street. Drag to move, tap to swing, flick up, down, left or right for a drive, lob, slice or topspin, hold to charge a smash; hit back balls, ducks, melons and bombs, build combos and a fever. Brush-stroke look with a moving town, a broadcast-style watching camera and day or dusk.',
       title: 'Street Tennis',
       files: ['tennis/court.js', 'tennis/main.js'],
       hint: 'ドラッグで移動、タップで打つ',
-      extra: `<div id="cams" role="group" aria-label="カメラ">${['俯瞰', '背中', '横', '正面']
+      extra: `<div id="cams" role="group" aria-label="カメラ">${['俯瞰', '背中', '鑑賞']
         .map((l, i) => `<button type="button" aria-pressed="false" title="${i + 1}キー"><b>${i + 1}</b>${l}</button>`)
         .join('')}</div>
 <div id="status" class="hud"><span id="lives"></span><span id="lv"></span></div>
@@ -43,7 +43,8 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
   #ph { margin: 6px 0 12px; font: 900 italic 38px/1.05 "Arial Black", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif; }
   #pb { font-size: 13px; line-height: 1.5; }
   .how { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-  .how b { display: inline-block; min-width: 7.5em; margin-right: 6px; padding: 0 6px; background: var(--ink); color: var(--paper); font-weight: 700; }
+  .how { gap: 4px; font-size: 12px; line-height: 1.4; }
+  .how b { display: inline-block; min-width: 7em; margin-right: 6px; padding: 0 5px; background: var(--ink); color: var(--paper); font-weight: 700; }
   .keys { margin: 10px 0 0; font-size: 11px; opacity: 0.75; }
   .best { margin: 10px 0 0; } .best b { font: 900 italic 18px "Arial Black", sans-serif; }
   .res { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
