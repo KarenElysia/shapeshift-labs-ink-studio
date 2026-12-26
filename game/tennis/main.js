@@ -10,7 +10,9 @@
     inkEl = $('ink'),
     ctx = inkEl.getContext('2d'),
     q = new URLSearchParams(location.search);
-  const court = makeCourt({ makeBuilder, KIT }),
+  /* (to look for what slows a phone down: the gathering crowd and the turning day are off unless ?crowd=1 and ?clock=1) */
+  const OPT = { crowd: q.get('crowd') === '1', clock: q.get('clock') === '1' };
+  const court = makeCourt({ makeBuilder, KIT }, { crowd: OPT.crowd ? 34 : 0 }),
     { world, me, rival, things, fx, CX, CZ, NET } = court,
     CAM = {
       tall: { eye: [-16.5, 8.2, 0], target: [-0.6, 0.6, 0], fov: 50 },
@@ -221,6 +223,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     G.lv = 1;
     G.kind = 0;
     G.overIn = 0;
+    G.queued = null;
     const b = G.ball;
     b.on = false;
     b.th.write(b.p, turn(b.ax, 0), false);
@@ -526,7 +529,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     if (i === shownPeriod) return;
     shownPeriod = i;
     $('hour').textContent = PERIODS[i].name;
-    $('hour').title = '時間は自動で進みます。押すと次の時間帯へ';
+    $('hour').title = OPT.clock ? '時間は自動で進みます。押すと次の時間帯へ' : '押すと次の時間帯へ';
   };
   $('hour').addEventListener('click', e => {
     const { i } = periodAt(G.clock);
@@ -925,7 +928,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       // the longer it goes, the more of the town comes to watch
       court.life.crowd(G.combo * 1.3 + (G.fever > 0 ? 8 : 0));
       court.life.hop();
-      if (G.combo >= 12 && G.combo - (dir === 'right' ? 2 : 1) < 12)
+      if (OPT.crowd && G.combo >= 12 && G.combo - (dir === 'right' ? 2 : 1) < 12)
         say('人が集まってきた!', [st.x + 1, 2.8, st.z], { size: 0.8, life: 1.2, max: 1.2, col: '#146b78' });
       G.hits++;
       G.maxCombo = Math.max(G.maxCombo, G.combo);
@@ -992,9 +995,16 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       // (it goes up and down the court more slowly than across it)
       w.inp.move = clamp(f, -1, 1) * 0.62 * slow;
       w.inp.mz = clamp(r, -1, 1) * slow;
-      attack = G.tap;
-      power = G.tapPower;
-      if (attack) w.dir = G.tapDir;
+      /* a swing asked for while the last one is still going is kept for a moment and made the instant the racket is free, so that
+         an early tap or flick is not lost */
+      if (G.tap) G.queued = { power: G.tapPower, dir: G.tapDir, until: G.t + 0.3 };
+      if (G.queued && G.t > G.queued.until) G.queued = null;
+      if (G.queued && st.atk < 0 && st.cast < 0) {
+        attack = true;
+        power = G.queued.power;
+        w.dir = G.queued.dir;
+        G.queued = null;
+      }
       if (G.dashReq && G.dashCool <= 0 && st.dash <= 0) {
         w.inp.face = Math.atan2(G.dashReq[1], G.dashReq[0] * 0.8);
         w.inp.dash = true;
@@ -1084,7 +1094,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     }
     G.flash = 0;
     G.t += dt;
-    G.clock += dt;
+    if (OPT.clock) G.clock += dt;
     setHour();
     G.dashCool -= dt;
     // charging: it builds over most of a second, gathering light as it does

@@ -1,11 +1,12 @@
 /* The tennis look test's world: the town with a court chalked on the road and a net across it, three things to hit, and two kids with
    rackets. The court runs along x: the player's half is x < 0, the rival's x > 0.
-     const court = makeCourt({ makeBuilder, KIT })
+     const court = makeCourt({ makeBuilder, KIT }, { crowd })   crowd: how many can gather to watch (34)
      court.world, court.me, court.rival (K.character, bound), court.things (makeThing), court.fx (K.play.fx, bound)
      court.props, court.dyn      the first splat that is sorted each frame, and the first that changes each frame
      court.town, court.life, court.hero   the town (its groups), the people in it, and where the players' own splats begin
      court.CX, court.CZ, court.NET   half the court's length and width, and how high the net is */
-function makeCourt(kit) {
+function makeCourt(kit, o) {
+  o = o || {};
   const { makeBuilder, KIT: K } = kit;
   const B = makeBuilder(11, TOWN_PAL),
     T = makePaint(B),
@@ -53,7 +54,7 @@ function makeCourt(kit) {
     }
   });
   const dyn = B.count(),
-    life = makeLife(B, T, town, { watch: [[-3.2, -4.45], [2.6, 4.45], [6.4, -4.45]], crowd: 34, back: CX + 1.9 }),
+    life = makeLife(B, T, town, { watch: [[-3.2, -4.45], [2.6, 4.45], [6.4, -4.45]], crowd: o.crowd === undefined ? 34 : o.crowd, back: CX + 1.9 }),
     hero = B.count(),
     things = [THINGS.ball, THINGS.melon, THINGS.duck, THINGS.bomb].map(spec => makeThing(B, T, spec)),
     fx = K.play.fx(B, 240),
