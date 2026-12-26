@@ -5,7 +5,7 @@ const fs = require('fs'),
   path = require('path'),
   studio = require('../index.js');
 const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif \(typeof module[^\n]*\n?$/, '\n'),
-  ENGINE = ['engine/paint.js', 'engine/things.js', 'engine/ink.js', 'engine/renderer.js', 'town.js', 'kid.js', 'life.js'],
+  ENGINE = ['engine/paint.js', 'engine/things.js', 'engine/ink.js', 'engine/renderer.js', 'engine/sound.js', 'town.js', 'kid.js', 'life.js'],
   PAGES = {
     street: {
       search: 'A painted street seen from behind a kid with a bat. Tap to hit back the balls that fly in, with a flash, speed lines and comic words at each hit. Brush-stroke, pixel-art look in a bright town, by day or at dusk.',
@@ -16,8 +16,8 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
       files: ['tennis/court.js', 'tennis/main.js'],
       hint: 'ドラッグで移動、タップで打つ',
       extra: `<div id="cams" role="group" aria-label="カメラ">${['俯瞰', '背中', '鑑賞']
-        .map((l, i) => `<button type="button" aria-pressed="false" title="${i + 1}キー"><b>${i + 1}</b>${l}</button>`)
-        .join('')}</div>
+        .map((l, i) => `<button type="button" data-cam="${i}" aria-pressed="false" title="${i + 1}キー"><b>${i + 1}</b>${l}</button>`)
+        .join('')}<button type="button" id="sound" aria-pressed="true">音 ON</button></div>
 <div id="status" class="hud"><span id="lives"></span><span id="lv"></span></div>
 <div id="gauge" aria-label="フィーバーゲージ"><i></i><b>FEVER</b></div>
 <div id="combo" class="hud"></div>

@@ -27,6 +27,7 @@
     }),
     VIEWS = ['俯瞰', '背中', '鑑賞'],
     INK = makeInk(ctx),
+    SND = makeSound('street-tennis-sound'),
     rnd = (a, b) => a + (b - a) * Math.random(),
     clamp = (v, a, b) => (v < a ? a : v > b ? b : v),
     thing = name => things.find(t => t.spec.name === name);
@@ -56,7 +57,6 @@
   const GRAV = 17,
     LIVES = 3,
     FEVER = 8,
-    FLASH = { day: [0xff7a66, 0xd9604f], dusk: [0x4a3486, 0x3a2670] },
     BIG = ['POW!', 'BAM!', 'KAPOW!', 'WHAM!', 'BOOM!'],
     SMALL = ['pok', 'tok', 'pon', 'pak'],
     RED = '#e23a4e',
@@ -82,7 +82,7 @@
     lv: 1,
     overIn: 0,
     startLock: 0,
-    hour: q.get('hour') === 'dusk' ? 'dusk' : 'day',
+    clock: 0, // seconds into the day's round (?hour=dusk or night starts there; see PERIODS)
     stop: 0,
     flash: 0,
     shake: 0,
@@ -135,6 +135,10 @@
     INK.say(G.words, str, [s[0], s[1]], o);
   };
   const playing = () => G.mode === 'play';
+  /* sounds play in a game, and while the watching eye is chosen; behind the panel the town stays quiet */
+  const sfx = (name, arg, always) => {
+    if (always || playing() || G.view === 2) SND.play(name, arg);
+  };
 
   // ------------------------------------------------------------ what is shown over the picture
   const fmt = n => Math.round(n).toLocaleString('en-US');
@@ -167,9 +171,9 @@
   <li><b>フリック↓</b>ロブ。相手が前なら決まる。返されても浮き球</li>
   <li><b>フリック←</b>スライス。左へ曲がり滑る。返球が遅れる</li>
   <li><b>フリック→</b>トップスピン。右へ曲がり跳ねる。コンボ+2</li>
-  <li><b>長押し→離す</b>溜め打ち。フリックも可。高い球はスマッシュ</li>
+  <li><b>長押し→離す</b>溜め打ち（フリックなし）。高い球はスマッシュ</li>
 </ul>
-<p class="keys">PC：矢印キーで移動、スペースで打つ、I・K・J・Lで↑↓←→の打ち方（長押しで溜め）、Shiftでダッシュ</p>
+<p class="keys">フリックは弾いた瞬間に打ちます（溜めなし）。PC：矢印キーで移動、スペースで打つ（長押しで溜め）、I・K・J・Lで↑↓←→の打ち方、Shiftでダッシュ</p>
 ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       $('pg').textContent = 'タップでスタート';
     } else {
@@ -206,6 +210,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     me.st.x = -5.2;
     me.st.z = 0;
     showPanel();
+    sfx('start', null, true);
     say('READY?', [me.st.x + 1.5, 2.4, 0], { size: 1.1, life: 1, max: 1 });
     hud();
   }
@@ -223,6 +228,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       }
     }
     panel('over');
+    sfx('over', null, true);
     hud();
   }
   const mult = () => (1 + Math.min(G.combo, 30) * 0.1) * (G.fever > 0 ? 2 : 1);
@@ -234,6 +240,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     const lv = Math.min(6, 1 + Math.floor(G.score / 3000));
     if (lv > G.lv) {
       G.lv = lv;
+      sfx('level');
       say('LEVEL UP!', [rival.st.x - 1, 2.8, rival.st.z], { size: 1, life: 1.1, max: 1.1, col: '#146b78' });
     }
     hud();
@@ -249,6 +256,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       G.lines = 0.6;
       G.focus = [W / 2, H * 0.45];
       court.life.cheer();
+      sfx('fever');
       say('FEVER!!', [me.st.x + 2, 2.6, me.st.z], { size: 1.6, life: 1.2, max: 1.2, col: '#f58a2c' });
     }
     hud();
@@ -264,10 +272,14 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         G.shake = Math.max(G.shake, 0.9);
         if (G.lives <= 0) G.overIn = 1.4;
       }
+      sfx(why === 'BOOM!' ? 'boom' : why === 'NET' ? 'net' : 'miss');
+      if (why === 'BOOM!' || why === 'NET') setTimeout(() => sfx('miss'), 160);
       say(why || 'MISS', at, { size: 1.1, life: 0.9, max: 0.9, col: RED });
     } else {
       gain(why === 'BOOM!' ? 800 : 500, [at[0], at[1] + 0.5, at[2]]);
       court.life.cheer();
+      sfx(why === 'BOOM!' ? 'boom' : 'winner');
+      sfx('cheer');
       say(why || 'WINNER!', at, { size: 1.3, life: 1, max: 1 });
     }
     hud();
@@ -275,7 +287,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
 
   // ------------------------------------------------------------ input
   /* Drag to move. A press that stays put charges; let go to swing. A short quick swipe is a swing too, and the way it goes picks the
-     shot: up a drive, down a lob, left a slice, right a topspin (it may follow a charge). A sudden burst while already dragging is a
+     shot, at once and uncharged: up a drive, down a lob, left a slice, right a topspin. A sudden burst while already dragging is a
      dash. A second finger, while the first one drags, swings and flicks the same way. */
   const touch = new Map(),
     minDim = () => Math.min(window.innerWidth, window.innerHeight),
@@ -291,7 +303,14 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     G.holdOwner = null;
     G.charge = 0;
   };
-  /* the swing asked for when a press ends: its power is the charge it built, its shot the way it was flicked */
+  /* a flicked shot: at once, uncharged */
+  const flick = (id, dir) => {
+    dropHold(id);
+    G.tap = true;
+    G.tapPower = 0;
+    G.tapDir = dir;
+  };
+  /* the swing asked for when a press ends: its power is the charge it built */
   const release = (id, dir) => {
     const held = G.holdOwner === id && G.holdFrom !== null;
     G.tap = true;
@@ -333,15 +352,23 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       cy = e.clientY,
       el = now - p.t,
       d = Math.hypot(cx - p.x0, cy - p.y0);
+    // where the finger was a moment ago (or, if it had been still, where it last rested)
+    const ref = p.hist.find(q => now - q.t <= 100) || p.hist[p.hist.length - 1];
     p.hist.push({ x: cx, y: cy, t: now });
     while (p.hist.length > 2 && now - p.hist[0].t > 200) p.hist.shift();
-    /* a press that starts to move: straight away and quickly, it may be a flick; after being held still a while, it may be a charged
-       flick; either way it is a swing if the finger lets go soon. Slowly, or still moving after that, it is a drag */
-    if (p.state === 'press' && p.lead && d > 14 && !p.moveAt) {
-      p.moveAt = now;
-      if (el > 110 && el < 150) toDrag(p, e.pointerId);
+    /* a press that moves fast is a flick: it swings at once, that way, with no charge. One that moves slowly is a drag (for the first
+       finger; a second finger only swings) */
+    if (p.state === 'press') {
+      const fdx = cx - ref.x,
+        fdy = cy - ref.y;
+      if (Math.hypot(fdx, fdy) >= Math.max(30, minDim() * 0.075)) {
+        p.state = 'done';
+        flick(e.pointerId, flickDir(fdx, fdy));
+        if (p.lead) G.stick = [0, 0];
+        return;
+      }
+      if (p.lead && d > 16 && el > 90) toDrag(p, e.pointerId);
     }
-    if (p.state === 'press' && p.lead && p.moveAt && now - p.moveAt > 240) toDrag(p, e.pointerId);
     if (p.state !== 'drag') return;
     const dx = cx - p.x,
       dy = cy - p.y,
@@ -372,15 +399,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     touch.delete(e.pointerId);
     if (p.swallow) return;
     if (p.lead) G.stick = [0, 0];
-    if (p.state === 'drag') return;
-    // a press that ends: a swing, plain or flicked by how the finger last moved
-    const now = performance.now(),
-      cx = e.clientX,
-      cy = e.clientY,
-      h = p.hist.find(q => now - q.t <= 170) || p.hist[0],
-      dx = cx - h.x,
-      dy = cy - h.y;
-    release(e.pointerId, Math.hypot(dx, dy) >= Math.max(22, minDim() * 0.05) ? flickDir(dx, dy) : null);
+    // a press that ends where it began: a plain swing, as strong as the charge it built
+    if (p.state === 'press') release(e.pointerId, null);
   };
   window.addEventListener('pointerup', lift);
   window.addEventListener('pointercancel', lift);
@@ -394,7 +414,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       e.preventDefault();
       if (e.repeat) return;
       if (!playing()) tryStart();
-      else beginHold('key:' + SHOT_KEYS[e.code]);
+      else if (SHOT_KEYS[e.code] === 'plain') beginHold('key:plain');
+      else flick('key', SHOT_KEYS[e.code]);
     } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyX') {
       const k = G.keys,
         f = (k.f ? 1 : 0) - (k.b ? 1 : 0),
@@ -405,17 +426,75 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   });
   window.addEventListener('keyup', e => {
     if (KEYS[e.code]) G.keys[KEYS[e.code]] = false;
-    else if (SHOT_KEYS[e.code] && G.holdOwner === 'key:' + SHOT_KEYS[e.code])
-      release('key:' + SHOT_KEYS[e.code], SHOT_KEYS[e.code] === 'plain' ? null : SHOT_KEYS[e.code]);
+    else if (SHOT_KEYS[e.code] === 'plain' && G.holdOwner === 'key:plain') release('key:plain', null);
   });
-  const setHour = () => ($('hour').textContent = G.hour === 'day' ? '夕方にする' : '昼にする');
+  /* the time of day goes round by itself: day, dusk, night, each fading into the next; the button shows which, and moves it on */
+  const PERIODS = [
+      { name: '昼', pal: court.themes.day, flash: [0xff7a66, 0xd9604f], dur: 75 },
+      { name: '夕方', pal: court.themes.dusk, flash: [0x4a3486, 0x3a2670], dur: 55 },
+      { name: '夜', pal: court.themes.night, flash: [0x1d5f8a, 0x164a6c], dur: 45 }
+    ],
+    CYCLE = PERIODS.reduce((a, p) => a + p.dur, 0),
+    FADE = 9,
+    mixed = new Map();
+  const mixHex = (a, b, u) => {
+    const c = k => Math.round(((a >> k) & 255) * (1 - u) + ((b >> k) & 255) * u);
+    return (c(16) << 16) | (c(8) << 8) | c(0);
+  };
+  const periodAt = clock => {
+    let t = ((clock % CYCLE) + CYCLE) % CYCLE,
+      i = 0;
+    while (t >= PERIODS[i].dur) t -= PERIODS[i++].dur;
+    const u = t > PERIODS[i].dur - FADE ? (t - (PERIODS[i].dur - FADE)) / FADE : 0;
+    return { i, u: u * u * (3 - 2 * u) };
+  };
+  /* the palette and the flash of this moment (kept by steps, so that a fade does not make a new palette every frame) */
+  const sky = () => {
+    const { i, u } = periodAt(G.clock),
+      j = (i + 1) % PERIODS.length,
+      k = Math.round(u * 48),
+      key = i + ':' + k;
+    if (!mixed.has(key)) {
+      const A = PERIODS[i],
+        B = PERIODS[j];
+      mixed.set(key, {
+        pal: A.pal.map((h, n) => mixHex(h, B.pal[n], k / 48)),
+        flash: A.flash.map((h, n) => mixHex(h, B.flash[n], k / 48))
+      });
+    }
+    return mixed.get(key);
+  };
+  G.clock = { dusk: 1, night: 2 }[q.get('hour')] ? PERIODS.slice(0, { dusk: 1, night: 2 }[q.get('hour')]).reduce((a, p) => a + p.dur, 0) : 0;
+  let shownPeriod = -1;
+  const setHour = () => {
+    const { i } = periodAt(G.clock);
+    if (i === shownPeriod) return;
+    shownPeriod = i;
+    $('hour').textContent = PERIODS[i].name;
+    $('hour').title = '時間は自動で進みます。押すと次の時間帯へ';
+  };
   $('hour').addEventListener('click', e => {
-    G.hour = G.hour === 'day' ? 'dusk' : 'day';
+    const { i } = periodAt(G.clock);
+    let start = 0;
+    for (let n = 0; n <= i; n++) start += PERIODS[n].dur;
+    G.clock = start + Math.floor(G.clock / CYCLE) * CYCLE;
     setHour();
+    sfx('click', null, true);
     e.currentTarget.blur(); // (or Space, which swings, would press it again)
   });
   setHour();
-  const camButtons = Array.from(document.querySelectorAll('#cams button'));
+  const camButtons = Array.from(document.querySelectorAll('#cams button[data-cam]'));
+  const setSound = () => {
+    $('sound').textContent = SND.on ? '音 ON' : '音 OFF';
+    $('sound').setAttribute('aria-pressed', SND.on ? 'true' : 'false');
+  };
+  $('sound').addEventListener('click', e => {
+    SND.toggle();
+    setSound();
+    sfx('click', null, true);
+    e.currentTarget.blur();
+  });
+  setSound();
   const setView = i => {
     G.view = (i + VIEWS.length) % VIEWS.length;
     camButtons.forEach((b, k) => b.setAttribute('aria-pressed', k === G.view ? 'true' : 'false'));
@@ -424,6 +503,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   camButtons.forEach((b, k) =>
     b.addEventListener('click', () => {
       setView(k);
+      sfx('click', null, true);
       b.blur();
     })
   );
@@ -477,6 +557,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     b.ax = [0, 0, 1];
     send(b, rnd(-5.6, -3.4), rnd(-1.6, 1.6), 1.1);
     say(b.th.spec.name + '!', [b.p[0], 2.6, b.p[2]], { size: 0.9, life: 0.8, max: 0.8 });
+    sfx('serve');
   }
   function end(loser, why) {
     const b = G.ball;
@@ -522,10 +603,12 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         b.v[0] *= -0.2;
         b.v[2] *= 0.4;
         fx.sparks(0, b.p[1], b.p[2], 6, 6, 3);
+        if (b.by === 'rival') sfx('net');
         end(b.by, 'NET');
       }
       // the bomb's fuse
       if (b.fuse !== null && !b.gone) {
+        if (Math.floor(b.fuse * (b.fuse < 1.5 ? 16 : 8)) !== Math.floor((b.fuse - dt) * (b.fuse < 1.5 ? 16 : 8))) sfx('fuse');
         b.fuse -= dt;
         THINGS.bomb.blink = b.fuse < 2.2 && Math.sin(G.t * (12 + (2.2 - b.fuse) * 14)) > 0;
         fx.mote(b.p[0] + 0.03, b.p[1] + r + 0.12, b.p[2], rnd(-1, 1), rnd(0.5, 2), rnd(-1, 1), Math.random() < 0.5 ? 27 : 25, 0.25);
@@ -541,6 +624,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         b.v[2] *= 0.8;
         b.bounces++;
         fx.ring(b.p[0], 0.08, b.p[2], 6, 0.12, 0.7, 0.3, 14, 0.035);
+        sfx('bounce');
         if (b.dead <= 0) {
           const side = b.p[0] < 0 ? 'me' : 'rival',
             out = Math.abs(b.p[0]) > CX + 0.3 || Math.abs(b.p[2]) > CZ + 0.3;
@@ -720,7 +804,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       st = w.ch.st,
       sw = sweet(w),
       mine = w.name === 'me',
-      power = mine ? w.power : 0,
+      power = mine && !w.dir ? w.power : 0,
       diving = st.dash > 0 || G.t - G.dashAt < 0.3,
       reach = (mine && diving ? 2.2 : 1.35) + power * 0.25,
       high = 2.3 + (st.y > 0.25 ? 1.0 : 0) + power * 0.4;
@@ -772,6 +856,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         [b.p[0], b.p[1] + 0.4, b.p[2]]
       );
       addGauge(0.09 + (good > 0.8 ? 0.1 : 0) + (smash || power >= 0.75 ? 0.12 : 0) + (diving ? 0.06 : 0) + (dir === 'left' ? 0.12 : 0));
+      if (G.combo >= 5 && Math.floor(G.combo / 5) > Math.floor((G.combo - (dir === 'right' ? 2 : 1)) / 5)) sfx('combo', G.combo);
       if (G.combo > 0 && G.combo % 5 === 0)
         say(G.combo + ' COMBO!', [st.x + 0.5, 2.3, st.z], { size: 0.9, life: 0.9, max: 0.9, col: '#d83a8c' });
       G.shots.push({ early: +early.toFixed(2), good: +good.toFixed(2), power: +power.toFixed(2), dir: b.shot, winner: b.winner, vz: +b.v[2].toFixed(2), curve: b.curve });
@@ -783,8 +868,14 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     b.ax = [0, 0, -w.s];
     fx.sparks(b.p[0], b.p[1], b.p[2], 27, big ? 16 : 7, big ? 9 : 5, -w.s, 0);
     w.ch.react('spring', { dur: 0.5, k: big ? 0.7 : 0.35 });
+    // the sound of it: a crack for a great one, a pok for the rest, a little higher for a drive and lower for a lob
+    const pitch = { up: 1.25, down: 0.8, left: 0.95, right: 1.1 }[mine ? w.dir : ''] || (mine ? 1 : 0.85);
+    if (!mine) sfx('hit', pitch);
+    else if (b.shot === 'smash') sfx('smash');
+    else sfx(big ? 'big' : 'hit', pitch);
     if (big) {
       court.life.cheer();
+      sfx('cheer');
       b.big = 1.5 + power * 0.3;
       G.stop = 0.09 + power * 0.05;
       G.flash = 1;
@@ -835,6 +926,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       attack = o.want && w.cool <= 0;
       power = w.next;
       if (attack && isMe) w.dir = [null, null, 'up', 'down', 'left', 'right'][Math.floor(Math.random() * 6)]; // (the demo shows them all)
+      if (w.dir) power = 0;
       if (o.dive && w.dcool <= 0 && st.dash <= 0) {
         w.inp.face = o.dir;
         w.inp.dash = true;
@@ -844,6 +936,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     }
     if (isMe) G.tap = false;
     if (w.inp.dash) {
+      if (isMe) sfx('dash');
       st.face = w.inp.face; // (the kid only turns by itself when it is not swinging)
       if (isMe) {
         G.dashCool = 0.55;
@@ -880,7 +973,10 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       st.act = { stretch: 1 - 0.14 * c + wob, lean: -0.12 * c, flare: 0.2 * c };
     } else st.act = null;
     ch.update(dt, w.inp, G.t);
-    if (was < 0 && st.atk >= 0) w.swing = 0;
+    if (was < 0 && st.atk >= 0) {
+      w.swing = 0;
+      if (isMe) sfx('swing');
+    }
     // each keeps to their own half
     const x0 = w.s < 0 ? -CX - 1.2 : 1.0,
       x1 = w.s < 0 ? -1.0 : CX + 1.2;
@@ -909,6 +1005,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     }
     G.flash = 0;
     G.t += dt;
+    G.clock += dt;
+    setHour();
     G.dashCool -= dt;
     // charging: it builds over most of a second, gathering light as it does
     if (G.holdFrom !== null && playing()) {
@@ -922,10 +1020,12 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       }
       if (was < 1 && G.charge >= 1 && !G.maxed) {
         G.maxed = true;
+        sfx('max');
         fx.ring(me.st.x, 0.08, me.st.z, 27, 0.2, 1.4, 0.3, 18, 0.05);
         say('MAX', [me.st.x, 2.2, me.st.z], { size: 0.7, life: 0.5, max: 0.5, col: '#f58a2c' });
       }
     } else G.charge = 0;
+    SND.hum(playing() ? G.charge : 0);
     if (G.fever > 0) {
       G.fever -= dt;
       if (G.fever <= 0) G.fever = 0;
@@ -1090,9 +1190,9 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       fov: G.eye.fov - 5 * k - (G.charge > 0 ? 4 * G.charge : 0),
       near: G.eye.near,
       time: G.t,
-      pal: court.themes[G.hour],
+      pal: sky().pal,
       flash: G.flash,
-      flashCols: FLASH[G.hour],
+      flashCols: sky().flash,
       shake: [Math.sin(frame * 2.7) * sk, Math.cos(frame * 3.9) * sk],
       deep: (() => {
         const d = Math.hypot(me.st.x - eye[0], 1 - eye[1], me.st.z - eye[2]);
@@ -1148,6 +1248,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     draw();
   };
   G.who = who;
+  G.snd = SND;
   G.life = court.life;
   G.start = start;
   G.test = { serve, rivalShot }; // (for looking at one kind of thing or shot on its own: G.next = 'bomb' serves a bomb next)

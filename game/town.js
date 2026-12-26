@@ -10,7 +10,7 @@
      town.ground, town.walls, town.props  the first splat of each layer; town.ROAD, town.WALL half-widths
      town.groups   [{ a, b, c }]: each house (splats a to b, its middle c), for the renderer to put in order for the eye
      town.gap      [x0, x1] of the side street, or null
-   TOWN_PAL is the palette by day and TOWN_DUSK the same colours late in the day. */
+   TOWN_PAL is the palette by day, TOWN_DUSK the same colours late in the day and TOWN_NIGHT after dark. */
 const TOWN_PAL = [
   0x7ccdea, // 0 sky
   0x2a4478, // 1 ink: shadows and lines
@@ -57,6 +57,14 @@ const TOWN_DUSK = [
   0xc93048, 0xe06a2a, 0xf7b83a, 0xfde08a, 0xb85a48, 0xe89468, 0x1e1230, 0x3f2458, 0x124a5e, 0x1f7f88, 0x62b8ac, 0xb02c7c,
   0xe0689a
 ];
+
+/* the same town at night: the dusk colours sunk into a deep blue, with the windows lit and the lamps bright */
+const TOWN_NIGHT = TOWN_DUSK.map((h, i) => {
+  const keep = { 0: 0x16224c, 1: 0x0c1028, 6: 0xd2d9f2, 7: 0x24325f, 8: 0x0d1533, 9: 0x3b416f, 10: 0x4c5383, 17: 0x1b2552, 18: 0xffd27a, 26: 0xf2c14a, 27: 0xffe9a0 };
+  if (keep[i] !== undefined) return keep[i];
+  const c = k => Math.round(((h >> k) & 255) * 0.5 + ((0x121c40 >> k) & 255) * 0.5);
+  return (c(16) << 16) | (c(8) << 8) | c(0);
+});
 
 function makeTown(B, T, opt) {
   opt = opt || {};
@@ -341,4 +349,4 @@ function makeTown(B, T, opt) {
 
   return { ground, walls, groups, props, trees, gap, ROAD, WALL, X0, X1 };
 }
-if (typeof module !== 'undefined') module.exports = { makeTown, TOWN_PAL, TOWN_DUSK };
+if (typeof module !== 'undefined') module.exports = { makeTown, TOWN_PAL, TOWN_DUSK, TOWN_NIGHT };
