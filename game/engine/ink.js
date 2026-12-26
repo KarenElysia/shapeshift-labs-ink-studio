@@ -42,7 +42,7 @@ function makeInk(ctx) {
         ctx.save();
         ctx.translate(Math.round(Math.max(W * 0.2, Math.min(W * 0.8, wd.x))), Math.round(Math.max(H * 0.1, wd.y) - u * H * 0.03));
         ctx.rotate(wd.rot);
-        ctx.font = '900 italic ' + px + 'px "Arial Black", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif';
+        ctx.font = '900 ' + px + 'px "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.globalAlpha = u > 0.8 ? (1 - u) / 0.2 : 1;

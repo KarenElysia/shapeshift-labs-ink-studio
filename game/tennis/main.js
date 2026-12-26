@@ -48,6 +48,7 @@
   }
   let W = 0,
     H = 0,
+    inkScale = 1, // (the words and lines are drawn at the screen's own resolution, in art pixels scaled up)
     tall = true;
   function fit() {
     const cw = window.innerWidth,
@@ -58,8 +59,9 @@
     W = Math.ceil((cw * dpr) / px);
     H = Math.ceil((chh * dpr) / px);
     R.resize(W, H);
-    inkEl.width = W;
-    inkEl.height = H;
+    inkEl.width = Math.round((W * px) / dpr * Math.min(dpr, 2));
+    inkEl.height = Math.round((H * px) / dpr * Math.min(dpr, 2));
+    inkScale = inkEl.width / W;
     for (const c of [view, inkEl]) {
       c.style.width = (W * px) / dpr + 'px';
       c.style.height = (H * px) / dpr + 'px';
@@ -214,6 +216,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     G.score = 0;
     G.lives = LIVES;
     G.combo = G.maxCombo = G.hits = 0;
+    court.life.crowd(0);
     G.gauge = G.fever = 0;
     G.lv = 1;
     G.kind = 0;
@@ -266,6 +269,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     G.gauge = Math.min(1, G.gauge + v);
     if (G.gauge >= 1) {
       G.fever = FEVER;
+      court.life.crowd(G.combo * 1.3 + 8);
       G.gauge = 0;
       G.punch = 1;
       G.lines = 0.6;
@@ -282,6 +286,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       if (playing()) {
         G.lives--;
         G.combo = 0;
+        court.life.crowd(0);
         G.fever = 0;
         G.gauge *= 0.5;
         G.shake = Math.max(G.shake, 0.9);
@@ -882,6 +887,11 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       label = smash ? 'SMASH!' : dir ? SHOTS[dir] + '!' : diving ? 'DIVE!' : power >= 0.75 ? 'POWER!' : good > 0.8 ? 'NICE!' : '';
       if (diving && dir) label = 'DIVE ' + label;
       G.combo += dir === 'right' ? 2 : 1;
+      // the longer it goes, the more of the town comes to watch
+      court.life.crowd(G.combo * 1.3 + (G.fever > 0 ? 8 : 0));
+      court.life.hop();
+      if (G.combo >= 12 && G.combo - (dir === 'right' ? 2 : 1) < 12)
+        say('人が集まってきた!', [st.x + 1, 2.8, st.z], { size: 0.8, life: 1.2, max: 1.2, col: '#146b78' });
       G.hits++;
       G.maxCombo = Math.max(G.maxCombo, G.combo);
       if (big) G.bigAt = G.t;
@@ -1152,10 +1162,11 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       const shot = G.director.shot;
       if (shot === 'rival')
         return {
-          eye: [rs.x + 2.7, 2.1, rs.z + 0.9],
+          // (kept in front of the crowd that gathers behind the far end)
+          eye: [Math.min(rs.x + 2.2, CX + 1.0), 2.5, rs.z + 0.9],
           target: [(st.x + bp[0]) / 2, 0.9, (st.z + bp[2]) / 2],
           fov: tall ? 56 : 44,
-          near: 0.5
+          near: 0.6
         };
       if (shot === 'hero')
         return {
@@ -1190,7 +1201,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       }
       const a = G.t * 0.12;
       return {
-        eye: [Math.cos(a) * 12, 9, Math.sin(a) * 4.3],
+        eye: [-1.5 + Math.cos(a) * 8.5, 9, Math.sin(a) * 4.3],
         target: [0, 0.4, 0],
         fov: tall ? 56 : 44,
         follow: 3
@@ -1234,7 +1245,9 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         return [Math.max(0.3, d - 3), d + 32];
       })()
     });
-    ctx.clearRect(0, 0, W, H);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, inkEl.width, inkEl.height);
+    ctx.setTransform(inkScale, 0, 0, inkScale, 0, 0);
     if (G.lines > 0) INK.lines(W, H, G.focus, Math.min(1, G.lines / 0.3), lineSeed);
     else if (G.fever > 0 && frame % 3 === 0) INK.lines(W, H, [W / 2, H * 0.42], 0.15, lineSeed); // (a fever keeps a faint rush going)
     // the charge: a ring over the player's head that fills

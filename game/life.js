@@ -3,9 +3,14 @@
    written again every frame; make them after the scenery, from where what moves begins.
      const life = makeLife(B, T, town, opt)   before B.finish. town = makeTown(...) with opt.side, so that there is a side street
        opt.watch   [[x, z], ...] where onlookers stand, facing the middle of the street
+       opt.crowd   how many more can gather to watch as a rally goes on (0)
+       opt.back    where the far end of the court is: the crowd fills rows behind it first, then the pavements
      life.bind(world)                         after B.finish
      life.update(dt, t)                       move everyone on
-     life.cheer()                             the onlookers jump and wave */
+     life.cheer()                             the onlookers jump and wave
+     life.hop()                               a little jump from the crowd
+     life.crowd(n)                            have n of the crowd come and watch (fewer: the rest go home)
+     life.gathered()                          how many of the crowd are there now */
 function makeLife(B, T, town, opt) {
   opt = opt || {};
   const { rr, R } = B,
@@ -324,12 +329,85 @@ function makeLife(B, T, town, opt) {
     }
   }
 
+  // ---------------------------------------------------------------- a crowd that gathers beside the court as a rally goes on
+  /* where they stand: first in rows behind the far end of the court (opt.back, facing back down it, where the eye sees them),
+     then along the pavements beside it */
+  const back = [],
+    side = [];
+  if (opt.back !== undefined)
+    for (let row = 0; row < 3; row++)
+      for (let z = -2.8; z <= 2.85; z += 0.7) back.push({ x: opt.back + row * 0.85 + rr(-0.1, 0.1), z: z + (row % 2 ? 0.35 : 0) + rr(-0.08, 0.08), row });
+  back.sort((a, b) => a.row - b.row || Math.abs(a.z) - Math.abs(b.z));
+  for (const sd of [-1, 1])
+    for (const row of [0, 1])
+      for (let x = -7.6; x <= 7.7; x += 1.05) {
+        const z = sd * (row ? 5.0 : 4.45),
+          sx = x + (row ? 0.5 : 0) + rr(-0.15, 0.15);
+        if (!(opt.watch || []).some(w => Math.hypot(w[0] - sx, w[1] - z) < 0.7)) side.push({ x: sx, z });
+      }
+  side.sort((a, b) => Math.abs(a.x) - Math.abs(b.x));
+  const crowd = back
+    .concat(side)
+    .slice(0, opt.crowd || 0)
+    .map(q => {
+      const p = person({ mode: 'off', home: [q.x, q.z], back: q.row !== undefined });
+      p.x = q.x < 0 ? -26 : 26;
+      p.z = q.z;
+      return p;
+    });
+  let wanted = 0;
+  function stepCrowd(p, i, dt, time) {
+    const here = i < wanted;
+    if (p.mode === 'off') {
+      if (!here) return drawPerson(p, false, time);
+      // in from the nearer end of the street, at a run
+      p.mode = 'come';
+      p.x = (p.home[0] < 0 ? -1 : 1) * rr(22, 27);
+      p.z = p.home[1];
+      p.speed = rr(3.2, 4.4);
+    }
+    if (p.mode === 'watch' && !here) {
+      p.mode = 'go';
+      p.out = (p.home[0] < 0 ? -1 : 1) * 27;
+      p.speed = rr(1.6, 2.4);
+    } else if (p.mode === 'go' && here) p.mode = 'come';
+    if (p.mode === 'come' || p.mode === 'go') {
+      const gx = p.mode === 'come' ? p.home[0] : p.out,
+        dx = gx - p.x,
+        l = Math.abs(dx);
+      p.x += Math.sign(dx) * Math.min(l, p.speed * dt);
+      p.go += (1 - p.go) * Math.min(1, dt * 6);
+      p.ph += dt * p.speed * 5;
+      p.h = toward(p.h, dx > 0 ? 0 : Math.PI, dt * 8);
+      if (l < 0.05) {
+        if (p.mode === 'come') p.mode = 'watch';
+        else {
+          p.mode = 'off';
+          return drawPerson(p, false, time);
+        }
+      }
+    } else {
+      p.go += (0 - p.go) * Math.min(1, dt * 6);
+      p.h = toward(p.h, p.back ? Math.PI : facing(0, -Math.sign(p.z)), dt * 6);
+    }
+    p.cheer = Math.max(0, p.cheer - dt);
+    p.jump = p.mode === 'watch' ? (p.cheer > 0 ? 0.16 * Math.abs(Math.sin(time * 13 + p.home[0] * 3)) : 0.02 * Math.abs(Math.sin(time * 3 + i))) : 0;
+    drawPerson(p, true, time);
+  }
+
   return {
     cars,
     bikes,
     walkers,
+    crowd(n) {
+      wanted = Math.max(0, Math.min(crowd.length, Math.round(n)));
+    },
+    gathered: () => crowd.filter(p => p.mode === 'watch').length,
+    hop() {
+      for (const p of crowd) if (p.mode === 'watch' && p.cheer <= 0) p.cheer = rr(0.25, 0.4);
+    },
     bind(world) {
-      for (const p of walkers.concat(watchers)) [p.body, ...p.legs, ...p.arms].forEach(t => t.bind(world));
+      for (const p of walkers.concat(watchers, crowd)) [p.body, ...p.legs, ...p.arms].forEach(t => t.bind(world));
       for (const d of dogs) [d.body, d.tail].forEach(t => t.bind(world));
       for (const c of cars) c.body.bind(world);
       for (const k of bikes) [k.frame, k.rider, ...k.legs].forEach(t => t.bind(world));
@@ -344,12 +422,14 @@ function makeLife(B, T, town, opt) {
         p.jump = p.cheer > 0 ? 0.16 * Math.abs(Math.sin(time * 13 + p.x)) : 0;
         drawPerson(p, true, time);
       }
+      crowd.forEach((p, i) => stepCrowd(p, i, dt, time));
       for (const d of dogs) stepDog(d, dt, time);
       for (const c of cars) stepCar(c, dt);
       for (const k of bikes) stepBike(k, dt);
     },
     cheer() {
       for (const p of watchers) p.cheer = rr(0.9, 1.3);
+      for (const p of crowd) if (p.mode === 'watch') p.cheer = rr(0.9, 1.4);
     }
   };
 }

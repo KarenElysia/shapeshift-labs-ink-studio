@@ -19,43 +19,60 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
         .map((l, i) => `<button type="button" data-cam="${i}" aria-pressed="false" title="${i + 1}キー"><b>${i + 1}</b>${l}</button>`)
         .join('')}<button type="button" id="sound" aria-pressed="true">音 ON</button></div>
 <button type="button" id="look" class="look" title="Vキー">画風</button>
-<div id="status" class="hud"><span id="lives"></span><span id="lv"></span></div>
+<div id="status" class="hud chip"><span id="lives"></span><span id="lv"></span></div>
 <div id="gauge" aria-label="フィーバーゲージ"><i></i><b>FEVER</b></div>
 <div id="combo" class="hud"></div>
-<div id="watch" class="hud" hidden></div>
+<div id="watch" class="hud chip" hidden></div>
+<div id="guide" class="hud chip" aria-label="打ち方">
+  <p><b>タップ</b>打つ</p><p><b>長押し→離す</b>溜め打ち</p>
+  <p class="fl"><b>はじく</b><span>↑ドライブ</span><span>↓ロブ</span><span>←スライス</span><span>→スピン</span></p>
+  <p class="pc">PC：スペース／I K J L</p>
+</div>
 <div id="panel" hidden><p id="pk"></p><h1 id="ph"></h1><div id="pb"></div><p id="pg"></p></div>`,
       css: `
-  #status { left: max(16px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 64px); display: flex; gap: 10px;
-    align-items: baseline; font-size: 13px; }
-  #lives i { font-style: normal; font-size: 18px; color: rgba(255, 250, 240, 0.35); }
+  #status { left: max(16px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 70px); display: flex; gap: 8px;
+    align-items: center; font-size: 12px; padding: 1px 8px; }
+  #lives i { font-style: normal; font-size: 16px; color: #c6d2ea; }
   #lives i.on { color: #e23a4e; }
-  #gauge { position: fixed; z-index: 2; left: max(16px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 92px);
+  #gauge { position: fixed; z-index: 2; left: max(16px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 104px);
     width: min(42vw, 190px); height: 12px; background: var(--paper); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
   #gauge i { display: block; height: 100%; width: 0; background: var(--sun); transition: width 0.15s; }
   #gauge b { position: absolute; left: 4px; top: -1px; font-size: 9px; line-height: 12px; color: var(--ink); letter-spacing: 0.1em; }
   #gauge.fever i { background: repeating-linear-gradient(-45deg, #f58a2c 0 6px, #e23a4e 6px 12px); animation: fev 0.4s linear infinite; }
   @keyframes fev { to { background-position: 17px 0; } }
-  #combo { left: max(16px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 114px); font-size: 14px; color: #f77fb0; }
+  #combo { left: max(16px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 128px); font-size: 13px; font-weight: 900;
+    color: #fff; background: #d83a8c; border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); padding: 1px 8px; }
+  #combo:empty { display: none; }
+  #guide { right: max(12px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); font-size: 11px; font-weight: 800;
+    line-height: 1.35; padding: 6px 9px; display: grid; gap: 3px; pointer-events: none; max-width: 52vw; }
+  #guide p { margin: 0; }
+  #guide b { display: inline-block; margin-right: 5px; padding: 0 4px; background: var(--ink); color: var(--paper); font-weight: 800; }
+  #guide .fl { display: grid; grid-template-columns: auto auto; gap: 1px 8px; }
+  #guide .fl b { grid-column: 1 / -1; justify-self: start; }
+  #guide .pc { font-size: 10px; opacity: 0.7; }
+  @media (hover: none) { #guide .pc { display: none; } }
+  body:not(.playing) #guide { display: none; }
   body:not(.playing) #status, body:not(.playing) #gauge, body:not(.playing) #combo { visibility: hidden; }
+  #gauge b { font-weight: 900; }
   #panel { position: fixed; z-index: 3; left: 50%; top: 52%; transform: translate(-50%, -50%); width: min(340px, calc(100vw - 32px));
     box-sizing: border-box; padding: 18px 20px 16px; background: var(--paper); color: var(--ink); border: 4px solid var(--ink);
-    box-shadow: 7px 7px 0 var(--ink); pointer-events: none; font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif; }
+    box-shadow: 7px 7px 0 var(--ink); pointer-events: none; font-weight: 500; }
   #panel[hidden] { display: none; }
-  #watch { left: 16px; right: 16px; bottom: max(24px, env(safe-area-inset-bottom)); text-align: center; font-size: 14px;
-    letter-spacing: 0.06em; pointer-events: none; }
+  #watch { left: 50%; transform: translateX(-50%); bottom: max(24px, env(safe-area-inset-bottom)); text-align: center; font-size: 13px;
+    padding: 4px 12px; white-space: nowrap; pointer-events: none; }
   #watch[hidden] { display: none; }
-  #pk { margin: 0; font: 900 italic 13px/1 "Arial Black", sans-serif; letter-spacing: 0.14em; color: #d83a8c; }
-  #ph { margin: 6px 0 12px; font: 900 italic 38px/1.05 "Arial Black", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif; }
+  #pk { margin: 0; font-size: 13px; line-height: 1; font-weight: 900; letter-spacing: 0.14em; color: #d83a8c; }
+  #ph { margin: 6px 0 12px; font-size: 36px; line-height: 1.1; font-weight: 900; }
   #pb { font-size: 13px; line-height: 1.5; }
   .how { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .how { gap: 4px; font-size: 12px; line-height: 1.4; }
   .how b { display: inline-block; min-width: 7em; margin-right: 6px; padding: 0 5px; background: var(--ink); color: var(--paper); font-weight: 700; }
   .keys { margin: 10px 0 0; font-size: 11px; opacity: 0.75; }
-  .best { margin: 10px 0 0; } .best b { font: 900 italic 18px "Arial Black", sans-serif; }
+  .best { margin: 10px 0 0; } .best b { font-size: 18px; font-weight: 900; }
   .res { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0; }
   .res dt { opacity: 0.7; } .res dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .res em { font-style: normal; color: #e23a4e; }
-  #pg { margin: 14px 0 0; text-align: center; font: 900 italic 16px "Arial Black", "Hiragino Kaku Gothic ProN", sans-serif;
+  #pg { margin: 14px 0 0; text-align: center; font-size: 16px; font-weight: 900;
     animation: blink 1.1s steps(2, start) infinite; }
   @keyframes blink { to { visibility: hidden; } }
   @media (prefers-reduced-motion: reduce) { #pg, #gauge.fever i { animation: none; } }`,
@@ -74,20 +91,26 @@ for (const [name, page] of Object.entries(PAGES)) {
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>${page.title}</title>
 <meta name="claude:search" content="${page.search}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800;900&display=swap">
 <style>
   :root { --ink: #2a4478; --paper: #fffaf0; --sun: #ffd23c; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #7ccdea; touch-action: none; user-select: none; -webkit-user-select: none; }
-  body { font-family: "Arial Black", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif; color: var(--paper); }
+  body { font-family: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", system-ui, sans-serif; font-weight: 800; color: var(--paper); }
   canvas { position: fixed; left: 0; top: 0; image-rendering: pixelated; image-rendering: crisp-edges; }
-  #ink { pointer-events: none; }
-  .hud { position: fixed; z-index: 2; text-shadow: 2px 2px 0 var(--ink), -2px 2px 0 var(--ink), 2px -2px 0 var(--ink), -2px -2px 0 var(--ink); }
-  #tally { left: max(16px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); font-size: 15px; letter-spacing: 0.08em; }
-  #score { font-size: 44px; line-height: 1; color: var(--sun); display: block; font-style: italic; }
+  #ink { pointer-events: none; image-rendering: auto; }
+  .hud { position: fixed; z-index: 2; color: var(--ink); }
+  .chip { background: var(--paper); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+  #tally { left: max(16px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); font-size: 11px; letter-spacing: 0.12em;
+    padding: 4px 12px 5px; background: var(--paper); border: 3px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+  #score { font-size: 30px; line-height: 1.05; font-weight: 900; letter-spacing: 0.02em; display: block; font-variant-numeric: tabular-nums; }
   #hour { position: fixed; z-index: 2; right: max(16px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top));
     font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); border: 3px solid var(--ink); border-radius: 0;
     padding: 8px 12px; box-shadow: 4px 4px 0 var(--ink); cursor: pointer; }
   #hour:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
-  #hint { left: 16px; right: 16px; bottom: max(28px, env(safe-area-inset-bottom)); text-align: center; font-size: 14px; transition: opacity 0.4s; }
+  #hint { left: 16px; right: 16px; bottom: max(28px, env(safe-area-inset-bottom)); text-align: center; font-size: 14px; transition: opacity 0.4s;
+    color: var(--paper); text-shadow: 0 2px 0 var(--ink); }
   #cams { position: fixed; z-index: 2; right: max(16px, env(safe-area-inset-right)); top: calc(max(14px, env(safe-area-inset-top)) + 50px);
     display: flex; gap: 6px; }
   #cams button { font: inherit; font-size: 12px; color: var(--ink); background: var(--paper); border: 3px solid var(--ink); border-radius: 0;
@@ -101,8 +124,8 @@ for (const [name, page] of Object.entries(PAGES)) {
   #cams button[aria-pressed="true"] { background: var(--sun); }
   #cams button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
   #cams button:focus-visible, #hour:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
-  #fps { left: 16px; bottom: 8px; font-size: 11px; font-family: ui-monospace, monospace; }
-  #wait { position: fixed; inset: 0; display: grid; place-items: center; background: #7ccdea; z-index: 3; font-size: 18px; }
+  #fps { left: 16px; bottom: 8px; font-size: 11px; font-family: ui-monospace, monospace; color: var(--paper); text-shadow: 0 1px 0 var(--ink); }
+  #wait { position: fixed; inset: 0; display: grid; place-items: center; background: #7ccdea; z-index: 3; font-size: 18px; color: var(--ink); }
 ${page.css || ''}
 </style>
 </head>

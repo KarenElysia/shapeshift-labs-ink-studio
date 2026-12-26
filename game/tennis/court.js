@@ -53,7 +53,7 @@ function makeCourt(kit) {
     }
   });
   const dyn = B.count(),
-    life = makeLife(B, T, town, { watch: [[-3.2, -4.45], [2.6, 4.45], [6.4, -4.45]] }),
+    life = makeLife(B, T, town, { watch: [[-3.2, -4.45], [2.6, 4.45], [6.4, -4.45]], crowd: 34, back: CX + 1.9 }),
     hero = B.count(),
     things = [THINGS.ball, THINGS.melon, THINGS.duck, THINGS.bomb].map(spec => makeThing(B, T, spec)),
     fx = K.play.fx(B, 240),
