@@ -45,6 +45,6 @@ function frame(t) {
 requestAnimationFrame(frame);
 ```
 
-`R.draw` also takes `pal` (another palette of the same length: the same picture at another hour), `flash` and `flashCols` (the moment of a hit), `shake`, and `deep` (how near and far what moves may be, for the lines inside it).
+`R.draw` also takes `style` (0 brush strokes, 1 cel, 2 poster, 3 pixel), `pal` (another palette of the same length: the same picture at another hour), `flash` and `flashCols` (the moment of a hit), `shake`, and `deep` (how near and far what moves may be, for the lines inside it).
 
 A world's `fog` needs `end` as well as `start` here: both are distances from the eye.

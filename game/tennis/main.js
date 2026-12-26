@@ -31,6 +31,21 @@
     rnd = (a, b) => a + (b - a) * Math.random(),
     clamp = (v, a, b) => (v < a ? a : v > b ? b : v),
     thing = name => things.find(t => t.spec.name === name);
+  /* the looks the picture can take: the button (or V) goes through them, and the choice stays in the browser */
+  const LOOKS = [
+      { key: 'cel', name: 'セル', style: 1 },
+      { key: 'poster', name: 'ポスター', style: 2 },
+      { key: 'pixel', name: 'ドット', style: 3, coarse: 2.2 },
+      { key: 'brush', name: '筆塗り', style: 0 }
+    ],
+    LOOK_KEY = 'street-tennis-look';
+  let look = 0;
+  try {
+    const want = q.get('look') || localStorage.getItem(LOOK_KEY);
+    look = Math.max(0, LOOKS.findIndex(l => l.key === want));
+  } catch (e) {
+    /* (the first look, if the browser keeps nothing) */
+  }
   let W = 0,
     H = 0,
     tall = true;
@@ -39,7 +54,7 @@
       chh = window.innerHeight,
       dpr = window.devicePixelRatio || 1;
     tall = chh >= cw;
-    const px = Math.max(1, Math.round((chh * dpr) / (tall ? 420 : 300)));
+    const px = Math.max(1, Math.round((chh * dpr * (LOOKS[look].coarse || 1)) / (tall ? 420 : 300)));
     W = Math.ceil((cw * dpr) / px);
     H = Math.ceil((chh * dpr) / px);
     R.resize(W, H);
@@ -484,6 +499,25 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   });
   setHour();
   const camButtons = Array.from(document.querySelectorAll('#cams button[data-cam]'));
+  const setLook = i => {
+    look = (i + LOOKS.length) % LOOKS.length;
+    $('look').textContent = '画風 ' + LOOKS[look].name;
+    try {
+      localStorage.setItem(LOOK_KEY, LOOKS[look].key);
+    } catch (e) {
+      /* (it stays as chosen for this visit) */
+    }
+    fit();
+  };
+  $('look').addEventListener('click', e => {
+    setLook(look + 1);
+    sfx('click', null, true);
+    e.currentTarget.blur();
+  });
+  window.addEventListener('keydown', e => {
+    if (e.code === 'KeyV') setLook(look + 1);
+  });
+  setLook(look);
   const setSound = () => {
     $('sound').textContent = SND.on ? '音 ON' : '音 OFF';
     $('sound').setAttribute('aria-pressed', SND.on ? 'true' : 'false');
@@ -1191,6 +1225,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       near: G.eye.near,
       time: G.t,
       pal: sky().pal,
+      style: LOOKS[look].style,
       flash: G.flash,
       flashCols: sky().flash,
       shake: [Math.sin(frame * 2.7) * sk, Math.cos(frame * 3.9) * sk],

@@ -13,7 +13,9 @@
      r.resize(w, h)                       the size of the picture in art pixels
      r.upload(first, count)               send rows of world.data again (what moved)
      r.sort(eye, target)                  put what is sorted in order again for an eye looking this way (after upload)
-     r.draw({ eye, target, fov, time, pal, flash, flashCols, shake, deep, near })   near: nothing that stands (from props on) nearer the eye than this is drawn   deep: [near, far] of what moves, for the lines inside it
+     r.draw({ eye, target, fov, time, pal, flash, flashCols, shake, deep, near, style })
+       style: the look, 0 brush strokes, 1 cel (flat fills, the palette, lines round everything), 2 poster (a pale town, what moves
+       loud and thickly outlined), 3 pixel (the palette with ordered dither and lines)   near: nothing that stands (from props on) nearer the eye than this is drawn   deep: [near, far] of what moves, for the lines inside it
      r.project(p)                         a point of the world on the picture: [x, y, depth] in art pixels (y down) */
 function makeRenderer(canvas, world, lay) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
@@ -54,9 +56,11 @@ uniform vec3 u_fog;                 // start, end, most
 uniform vec3 u_pal[48];
 uniform vec3 u_out[48];
 uniform int u_n, u_fogI;
+uniform int u_style;                // 0 brush, 1 cel, 2 poster, 3 pixel (see draw)
 uniform uint u_dyn;                 // from here on a splat is of something that moves: it is outlined
 uniform uint u_hero;                // from here on it is still there at the moment of a hit
 uniform uint u_props;               // from here on u_near applies: scenery before it is always drawn
+uniform uint u_walls;               // before this, sky and ground: no lines are drawn round them
 uniform float u_near0;
 uniform vec2 u_deep;                // how far off the nearest and the farthest of those may be
 out vec2 v_uv;
@@ -117,7 +121,7 @@ void main() {
   float l1 = mid + rad, l2 = max(mid - rad, 0.05);
   vec2 d1 = abs(Bq) > 1e-6 ? normalize(vec2(Bq, l1 - A)) : (A >= C ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
   float big = l1 > 500.0 ? 1.0 : 0.0;
-  if (mode == 0.0 && l1 < 2.4 * l2) {
+  if (u_style == 0 && mode == 0.0 && l1 < 2.4 * l2) {
     // a round dab becomes a stroke: drawn out one way, a way of its own
     float an = seed * 6.2832, lm = sqrt(l1 * l2);
     d1 = vec2(cos(an), sin(an));
@@ -129,10 +133,18 @@ void main() {
   vec2 mid2 = vec2(c.x, c.y) * iz * u_focal;
   gl_Position = vec4((mid2 + off) / (0.5 * u_size), 0.0, 1.0);
   v_uv = a_corner;
-  if (mode != 2.0) col *= 0.93 + 0.14 * seed2;
+  if (u_style == 0 && mode != 2.0) col *= 0.93 + 0.14 * seed2;
   if (!glow) col = mix(col, u_out[u_fogI], smoothstep(u_fog.x, u_fog.y, -c.z) * u_fog.z);
+  if (u_style == 2) {
+    // poster: the town pale and quiet, what moves loud
+    float l = dot(col, vec3(0.30, 0.55, 0.15));
+    if (dyn) col = clamp(mix(vec3(l), col, 1.3), 0.0, 1.0);
+    else if (!glow) col = mix(mix(vec3(l), col, 0.42), vec3(0.97, 0.95, 0.9), 0.32);
+  }
   v_col = vec4(col, min(al, 1.0));
-  v_s = vec4(seed, mode, dyn && mode == 0.0 && !glow ? 1.0 : 0.0, clamp((-c.z - u_deep.x) / (u_deep.y - u_deep.x), 0.0, 1.0));
+  // (sky, ground and shadows count as far away: lines go round what stands on them, not round the patches they are painted in)
+  float far = a_idx < u_walls || mode == 2.0 ? 1.0 : clamp((-c.z - u_deep.x) / (u_deep.y - u_deep.x), 0.0, 1.0);
+  v_s = vec4(seed, mode, dyn && mode == 0.0 && !glow ? 1.0 : 0.0, far);
   v_t = vec4(cut * cut, sqrt(l1 / l2), big, dyn ? 0.3 : 1.0);
   v_hero = a_idx >= u_hero && v_s.z > 0.5 ? 1.0 : 0.0;
   mat3 M = inverse(Sv + mat3(1e-7));
@@ -149,6 +161,7 @@ flat in float v_near;
 flat in vec3 v_mu, v_m0, v_m1, v_m2;
 uniform vec2 u_size;
 uniform float u_focal, u_near;
+uniform highp int u_style;
 layout(location=0) out vec4 o_col;
 layout(location=1) out vec4 o_id;
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -167,7 +180,15 @@ void main() {
   float u = v_uv.x, v = v_uv.y, a;
   vec3 col = v_col.rgb;
   if (v_s.y == 1.0) a = v_col.a * exp(-0.5 * dot(v_uv, v_uv) * v_t.x);
-  else {
+  else if (u_style != 0 && !(u_style == 3 && v_s.y == 2.0)) {
+    // cel, poster and pixel: a plain solid dab, cut clean; a shadow is a flat wash
+    a = 1.0 - smoothstep(0.86, 1.0, length(v_uv));
+    if (v_s.y == 2.0) a *= u_style == 1 ? 0.4 : 0.26;
+    if (v_t.z > 0.5) {
+      vec3 x = d * (dm / dd) - v_mu;
+      a *= 1.0 - smoothstep(0.75, 1.0, dot(x, M * x) / v_t.x);
+    }
+  } else {
     float seed = v_s.x * 91.7, rag = v_t.w;
     float bn = noise(vec2(v * 4.5 + seed, seed * 1.7));                                 // one value a bristle, the length of the stroke
     float fine = noise(vec2(v * 12.0 + seed * 3.1, u * 1.1 * v_t.y + seed));
@@ -207,7 +228,20 @@ uniform sampler2D u_id;
 uniform float u_flash, u_step;
 uniform vec3 u_ink, u_flashA, u_flashB;
 uniform ivec2 u_shake;
+uniform int u_style, u_n;
+uniform vec3 u_q[48];               // the palette of the hour, for the looks that keep to it
+uniform vec2 u_deep;
 out vec4 o_col;
+const float BAYER[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
+vec3 nearest(vec3 c) {
+  vec3 best = c; float bd = 1e9;
+  for (int i = 0; i < 48; i++) {
+    if (i >= u_n) break;
+    vec3 df = c - u_q[i]; float d = dot(df * df, vec3(0.30, 0.55, 0.15));
+    if (d < bd) { bd = d; best = u_q[i]; }
+  }
+  return best;
+}
 vec4 idAt(ivec2 p) { return texelFetch(u_id, clamp(p, ivec2(0), textureSize(u_id, 0) - 1), 0); }
 void main() {
   ivec2 size = textureSize(u_scene, 0);
@@ -218,6 +252,16 @@ void main() {
   float near4 = max(max(a.r, b.r), max(c.r, e.r));
   // a line round what moves, and inside it wherever one part of it stands in front of another
   bool line = !mine && near4 > 0.5;
+  if (u_style == 2 && !mine)
+    // poster: a thicker line round what moves
+    line = line || max(max(idAt(p + ivec2(2, 0)).r, idAt(p - ivec2(2, 0)).r), max(idAt(p + ivec2(0, 2)).r, idAt(p - ivec2(0, 2)).r)) > 0.5;
+  bool edge = false;
+  if (u_style == 1 || u_style == 3) {
+    // cel and pixel: a line wherever anything stands in front of what is behind it
+    float span = u_deep.y - u_deep.x, z = u_deep.x + me.g * span,
+      zn = u_deep.x + max(max(a.g, b.g), max(c.g, e.g)) * span;
+    edge = zn - z > 0.14 + 0.06 * z;
+  }
   if (mine) {
     float step4 = 0.0;
     if (a.r > 0.5) step4 = max(step4, a.g - me.g);
@@ -240,6 +284,9 @@ void main() {
     }
     col = mix(col, f, u_flash);
   }
+  if (u_style == 1) col = nearest(col);
+  else if (u_style == 3) col = nearest(clamp(col + ((BAYER[(p.x & 3) + ((p.y & 3) << 2)] + 0.5) / 16.0 - 0.5) * 0.09, 0.0, 1.0));
+  if (edge && u_flash < 0.5) col = mix(col, u_ink, u_style == 3 ? 1.0 : 0.85);
   if (line && (u_flash < 0.5 || max(max(a.b, b.b), max(c.b, e.b)) > 0.5)) col = mix(col, u_ink, 0.9);
   o_col = vec4(col, 1.0);
 }`
@@ -456,6 +503,7 @@ void main() {
       gl.uniform1f(splat.u.u_near, o.near || NEAR);
       gl.uniform1f(splat.u.u_near0, NEAR);
       gl.uniform1ui(splat.u.u_props, lay.props);
+      gl.uniform1ui(splat.u.u_walls, lay.walls === undefined ? lay.props : lay.walls);
       gl.uniform1f(splat.u.u_time, o.time || 0);
       gl.uniform3f(splat.u.u_fog, fog.start, fog.end || fog.start + 1, fog.max);
       gl.uniform3fv(splat.u.u_pal, basePal);
@@ -466,6 +514,7 @@ void main() {
       gl.uniform1ui(splat.u.u_hero, lay.hero === undefined ? lay.dyn : lay.hero);
       const deep = o.deep || [0, 12];
       gl.uniform2f(splat.u.u_deep, deep[0], deep[1]);
+      gl.uniform1i(splat.u.u_style, o.style | 0);
       gl.bindVertexArray(vao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn);
 
@@ -481,6 +530,10 @@ void main() {
       gl.uniform1i(post.u.u_id, 1);
       gl.uniform1f(post.u.u_flash, o.flash || 0);
       gl.uniform1f(post.u.u_step, Math.max(0.0045, 0.11 / (deep[1] - deep[0])));
+      gl.uniform1i(post.u.u_style, o.style | 0);
+      gl.uniform1i(post.u.u_n, world.pal.length);
+      gl.uniform3fv(post.u.u_q, out);
+      gl.uniform2f(post.u.u_deep, deep[0], deep[1]);
       gl.uniform3fv(post.u.u_ink, rgb(pal[1]));
       const fc = o.flashCols || [0xff7a66, 0xd9604f];
       gl.uniform3fv(post.u.u_flashA, rgb(fc[0]));
