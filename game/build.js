@@ -21,6 +21,7 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
 <div id="status" class="hud"><span id="lives"></span><span id="lv"></span></div>
 <div id="gauge" aria-label="フィーバーゲージ"><i></i><b>FEVER</b></div>
 <div id="combo" class="hud"></div>
+<div id="watch" class="hud" hidden></div>
 <div id="panel" hidden><p id="pk"></p><h1 id="ph"></h1><div id="pb"></div><p id="pg"></p></div>`,
       css: `
   #status { left: max(16px, env(safe-area-inset-left)); top: calc(max(12px, env(safe-area-inset-top)) + 64px); display: flex; gap: 10px;
@@ -39,6 +40,9 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
     box-sizing: border-box; padding: 18px 20px 16px; background: var(--paper); color: var(--ink); border: 4px solid var(--ink);
     box-shadow: 7px 7px 0 var(--ink); pointer-events: none; font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif; }
   #panel[hidden] { display: none; }
+  #watch { left: 16px; right: 16px; bottom: max(24px, env(safe-area-inset-bottom)); text-align: center; font-size: 14px;
+    letter-spacing: 0.06em; pointer-events: none; }
+  #watch[hidden] { display: none; }
   #pk { margin: 0; font: 900 italic 13px/1 "Arial Black", sans-serif; letter-spacing: 0.14em; color: #d83a8c; }
   #ph { margin: 6px 0 12px; font: 900 italic 38px/1.05 "Arial Black", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif; }
   #pb { font-size: 13px; line-height: 1.5; }

@@ -147,6 +147,14 @@
     $('combo').textContent = G.combo >= 2 ? G.combo + ' COMBO ×' + mult().toFixed(1) : '';
     document.body.classList.toggle('playing', playing());
   }
+  /* the panel stands over the court between games, except while the watching eye is chosen: then the play is the point, and only a
+     small line says how to start */
+  function showPanel() {
+    const between = !playing() && G.panelKind;
+    $('panel').hidden = !between || G.view === 2;
+    $('watch').hidden = !between || G.view !== 2;
+    $('watch').textContent = G.mode === 'over' ? 'GAME OVER ' + fmt(G.score) + '　タップでもう一度' : 'タップでプレイ開始';
+  }
   function panel(kind) {
     const p = $('panel');
     if (kind === 'title') {
@@ -176,7 +184,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
 </dl>`;
       $('pg').textContent = 'タップでもう一度';
     }
-    p.hidden = false;
+    G.panelKind = kind;
+    showPanel();
   }
 
   // ------------------------------------------------------------ the game's own flow
@@ -196,7 +205,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     G.serveIn = 1.1;
     me.st.x = -5.2;
     me.st.z = 0;
-    $('panel').hidden = true;
+    showPanel();
     say('READY?', [me.st.x + 1.5, 2.4, 0], { size: 1.1, life: 1, max: 1 });
     hud();
   }
@@ -410,6 +419,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   const setView = i => {
     G.view = (i + VIEWS.length) % VIEWS.length;
     camButtons.forEach((b, k) => b.setAttribute('aria-pressed', k === G.view ? 'true' : 'false'));
+    if (G.panelKind) showPanel();
   };
   camButtons.forEach((b, k) =>
     b.addEventListener('click', () => {
