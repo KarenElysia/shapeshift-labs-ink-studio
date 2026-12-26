@@ -186,15 +186,15 @@
       $('pk').textContent = 'スコアアタック';
       $('ph').textContent = '街角テニス';
       $('pb').innerHTML = `<ul class="how">
-  <li><b>ドラッグ</b>移動。移動中に素早くはじくとダッシュ</li>
-  <li><b>タップ</b>打つ。早いと左、遅いと右へ</li>
+  <li><b>左半分をドラッグ</b>移動。素早くはじくとダッシュ</li>
+  <li><b>右半分をタップ</b>打つ。早いと左、遅いと右へ</li>
   <li><b>フリック↑</b>ドライブ。速く低い。返球が甘くなる</li>
   <li><b>フリック↓</b>ロブ。相手が前なら決まる。返されても浮き球</li>
   <li><b>フリック←</b>スライス。左へ曲がり滑る。返球が遅れる</li>
   <li><b>フリック→</b>トップスピン。右へ曲がり跳ねる。コンボ+2</li>
   <li><b>長押し→離す</b>溜め打ち（フリックなし）。高い球はスマッシュ</li>
 </ul>
-<p class="keys">フリックは弾いた瞬間に打ちます（溜めなし）。PC：矢印キーで移動、スペースで打つ（長押しで溜め）、I・K・J・Lで↑↓←→の打ち方、Shiftでダッシュ</p>
+<p class="keys">打つ操作はすべて画面の右半分です。フリックは弾いた瞬間に打ちます（溜めなし）。PC：矢印キーで移動、スペースで打つ（長押しで溜め）、I・K・J・Lで↑↓←→の打ち方、Shiftでダッシュ</p>
 ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       $('pg').textContent = 'タップでスタート';
     } else {
@@ -311,9 +311,9 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   }
 
   // ------------------------------------------------------------ input
-  /* Drag to move. A press that stays put charges; let go to swing. A short quick swipe is a swing too, and the way it goes picks the
-     shot, at once and uncharged: up a drive, down a lob, left a slice, right a topspin. A sudden burst while already dragging is a
-     dash. A second finger, while the first one drags, swings and flicks the same way. */
+  /* The screen is in two halves, so that moving is never taken for a swing. The left half moves: drag to move, and a sudden burst while
+     dragging is a dash; it never swings. The right half swings: tap, or hold and let go to charge, or flick for a shot at once and
+     uncharged: up a drive, down a lob, left a slice, right a topspin. */
   const touch = new Map(),
     minDim = () => Math.min(window.innerWidth, window.innerHeight),
     flickDir = (dx, dy) => (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'up' : 'down');
@@ -336,21 +336,15 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     G.tapDir = dir;
   };
   /* the swing asked for when a press ends: its power is the charge it built */
-  const release = (id, dir) => {
+  const release = id => {
     const held = G.holdOwner === id && G.holdFrom !== null;
     G.tap = true;
     G.tapPower = held ? G.charge : 0;
-    G.tapDir = dir || null;
+    G.tapDir = null;
     dropHold(id);
   };
   const tryStart = () => {
     if (G.mode !== 'play' && G.t >= G.startLock) start();
-  };
-  const toDrag = (p, id) => {
-    p.state = 'drag';
-    p.x = p.x0;
-    p.y = p.y0;
-    dropHold(id);
   };
   window.addEventListener(
     'pointerdown',
@@ -363,21 +357,25 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         return;
       }
       // (the first finger down means no other is: forget any whose lifting was never heard)
-      if (e.isPrimary) touch.clear();
-      const now = performance.now(),
-        lead = ![...touch.values()].some(p => p.lead);
+      if (e.isPrimary) {
+        touch.clear();
+        G.stick = [0, 0];
+      }
+      const moves = e.clientX < window.innerWidth / 2;
+      // a new thumb on the moving side takes over from one still there
+      if (moves) for (const [id, p] of touch) if (p.moves) touch.delete(id);
       touch.set(e.pointerId, {
+        moves,
         x0: e.clientX,
         y0: e.clientY,
         x: e.clientX,
         y: e.clientY,
-        t: now,
         hist0: e.timeStamp,
-        lead,
-        state: 'press',
+        done: false,
         hist: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }]
       });
-      beginHold(e.pointerId);
+      if (moves) G.stick = [0, 0];
+      else beginHold(e.pointerId);
     },
     { passive: false }
   );
@@ -390,15 +388,15 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     while (p.hist.length > 2 && last.t - p.hist[0].t > 250) p.hist.shift();
     return last;
   };
-  /* a flick, as of the samples so far: far enough, and fast enough over its last moment. After a finger has rested, its first move is
-     taken to have started just before it was seen */
+  /* a flick on the swinging side, as of the samples so far: far enough, and fast enough over its last moment. After a finger has
+     rested, its first move is taken to have started just before it was seen */
   const flickOf = p => {
     const h = p.hist,
       last = h[h.length - 1];
     let ref = h.find(q => last.t - q.t <= 110);
     if (ref === last) ref = h[h.length - 2];
     if (!ref) return null;
-    const rested = h.length === 2 && last.t - ref.t > 300, // (held still a while, as for a charge: not just a gap between moves)
+    const rested = h.length === 2 && last.t - ref.t > 300,
       dt = Math.max(8, rested ? Math.min(last.t - ref.t, 40) : last.t - ref.t),
       dx = last.x - ref.x,
       dy = last.y - ref.y,
@@ -409,33 +407,23 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   window.addEventListener('pointermove', e => {
     const p = touch.get(e.pointerId);
     if (!p || p.swallow) return;
-    const now = performance.now(),
-      last = sample(p, e),
+    const last = sample(p, e),
       cx = last.x,
-      cy = last.y,
-      el = last.t - p.hist0,
-      d = Math.hypot(cx - p.x0, cy - p.y0);
-    /* a press that moves fast is a flick: it swings at once, that way, with no charge. One that moves slowly is a drag (for the first
-       finger; a second finger only swings) */
-    if (p.state === 'press') {
-      const dir = flickOf(p);
+      cy = last.y;
+    if (!p.moves) {
+      // the swinging side: a flick swings at once; a slow slide is nothing, and lets go as a plain swing
+      const dir = p.done ? null : flickOf(p);
       if (dir) {
-        p.state = 'done';
-        p.doneAt = last;
+        p.done = true;
         flick(e.pointerId, dir);
-        if (p.lead) G.stick = [0, 0];
-        return;
       }
-      if (p.lead && d > 16 && el > 60) toDrag(p, e.pointerId);
+      return;
     }
-    // a flick that carries on into a slide: the finger is moving the player after all
-    if (p.state === 'done' && p.lead && last.t - p.doneAt.t > 160 && Math.hypot(cx - p.doneAt.x, cy - p.doneAt.y) > 24) toDrag(p, e.pointerId);
-    if (p.state !== 'drag') return;
     const dx = cx - p.x,
       dy = cy - p.y,
       reach = Math.max(36, minDim() * 0.11),
       l = Math.hypot(dx, dy),
-      k = Math.min(1, l / reach) / (l || 1);
+      k = l < 8 ? 0 : Math.min(1, l / reach) / l;
     G.stick = [-dy * k, dx * k];
     // the place the drag is measured from follows the finger, so that turning back is quick
     if (l > reach * 1.6) {
@@ -448,7 +436,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       fx_ = cx - h0.x,
       fy_ = cy - h0.y,
       sp = fdt > 0.015 ? Math.hypot(fx_, fy_) / fdt : 0;
-    if (el > 260 && sp > Math.max(900, minDim() * 2.6) && G.dashCool <= 0) {
+    if (last.t - p.hist0 > 260 && sp > Math.max(900, minDim() * 2.6) && G.dashCool <= 0) {
       const l2 = Math.hypot(fx_, fy_);
       G.dashReq = [-fy_ / l2, fx_ / l2];
       p.hist = [last];
@@ -459,13 +447,16 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     if (!p) return;
     touch.delete(e.pointerId);
     if (p.swallow) return;
-    if (p.lead) G.stick = [0, 0];
-    if (p.state !== 'press') return;
+    if (p.moves) {
+      G.stick = [0, 0];
+      return;
+    }
+    if (p.done) return;
     // a flick so quick that no move was seen before the finger left; otherwise a plain swing, as strong as the charge it built
     sample(p, e);
     const dir = flickOf(p);
     if (dir) flick(e.pointerId, dir);
-    else release(e.pointerId, null);
+    else release(e.pointerId);
   };
   window.addEventListener('pointerup', lift);
   window.addEventListener('pointercancel', lift);
@@ -491,7 +482,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   });
   window.addEventListener('keyup', e => {
     if (KEYS[e.code]) G.keys[KEYS[e.code]] = false;
-    else if (SHOT_KEYS[e.code] === 'plain' && G.holdOwner === 'key:plain') release('key:plain', null);
+    else if (SHOT_KEYS[e.code] === 'plain' && G.holdOwner === 'key:plain') release('key:plain');
   });
   /* the time of day goes round by itself: day, dusk, night, each fading into the next; the button shows which, and moves it on */
   const PERIODS = [

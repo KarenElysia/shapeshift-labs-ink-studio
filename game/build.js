@@ -11,10 +11,10 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
       search: 'A painted street seen from behind a kid with a bat. Tap to hit back the balls that fly in, with a flash, speed lines and comic words at each hit. Brush-stroke, pixel-art look in a bright town, by day or at dusk.',
       title: 'Street Slugger', files: ['street/scene.js', 'street/main.js'], hint: '画面をタップ / スペースキーで打ち返す', tally: 'HIT' },
     tennis: {
-      search: 'A tennis score attack on a court chalked on a painted street. Drag to move, tap to swing, flick up, down, left or right for a drive, lob, slice or topspin, hold to charge a smash; hit back balls, ducks, melons and bombs, build combos and a fever. Brush-stroke look with a moving town, a broadcast-style watching camera and day or dusk.',
+      search: 'A tennis score attack on a court chalked on a painted street. Drag on the left half to move, tap the right half to swing, flick up, down, left or right for a drive, lob, slice or topspin, hold to charge a smash; hit back balls, ducks, melons and bombs, build combos and a fever. Brush-stroke look with a moving town, a broadcast-style watching camera and day or dusk.',
       title: 'Street Tennis',
       files: ['tennis/court.js', 'tennis/main.js'],
-      hint: 'ドラッグで移動、タップで打つ',
+      hint: '左半分で移動、右半分で打つ',
       extra: `<div id="cams" role="group" aria-label="カメラ">${['俯瞰', '背中', '鑑賞']
         .map((l, i) => `<button type="button" data-cam="${i}" aria-pressed="false" title="${i + 1}キー"><b>${i + 1}</b>${l}</button>`)
         .join('')}<button type="button" id="sound" aria-pressed="true">音 ON</button></div>
@@ -24,8 +24,9 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
 <div id="combo" class="hud"></div>
 <div id="watch" class="hud chip" hidden></div>
 <div id="guide" class="hud chip" aria-label="打ち方">
-  <p><b>タップ</b>打つ</p><p><b>長押し→離す</b>溜め打ち</p>
-  <p class="fl"><b>はじく</b><span>↑ドライブ</span><span>↓ロブ</span><span>←スライス</span><span>→スピン</span></p>
+  <p class="pad"><b>左半分</b>移動</p>
+  <p><b>右タップ</b>打つ</p><p><b>右長押し</b>溜め打ち</p>
+  <p class="fl"><b>右ではじく</b><span>↑ドライブ</span><span>↓ロブ</span><span>←スライス</span><span>→スピン</span></p>
   <p class="pc">PC：スペース／I K J L</p>
 </div>
 <div id="panel" hidden><p id="pk"></p><h1 id="ph"></h1><div id="pb"></div><p id="pg"></p></div>`,
@@ -51,6 +52,7 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
   #guide .fl b { grid-column: 1 / -1; justify-self: start; }
   #guide .pc { font-size: 10px; opacity: 0.7; }
   @media (hover: none) { #guide .pc { display: none; } }
+  @media (hover: hover) { #guide .pad { display: none; } }
   body:not(.playing) #guide { display: none; }
   body:not(.playing) #status, body:not(.playing) #gauge, body:not(.playing) #combo { visibility: hidden; }
   #gauge b { font-weight: 900; }
