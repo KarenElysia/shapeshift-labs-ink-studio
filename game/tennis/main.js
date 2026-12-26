@@ -359,31 +359,62 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       }
       const now = performance.now(),
         lead = ![...touch.values()].some(p => p.lead);
-      touch.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: now, lead, state: 'press', fast: false, hist: [{ x: e.clientX, y: e.clientY, t: now }] });
+      touch.set(e.pointerId, {
+        x0: e.clientX,
+        y0: e.clientY,
+        x: e.clientX,
+        y: e.clientY,
+        t: now,
+        hist0: e.timeStamp,
+        lead,
+        state: 'press',
+        hist: [{ x: e.clientX, y: e.clientY, t: e.timeStamp }]
+      });
       beginHold(e.pointerId);
     },
     { passive: false }
   );
+  /* the samples of a finger, with the times they were taken: a busy page hands over moves in batches, so the ones it held back are
+     read too, and speeds come from their own times, not from when they arrived */
+  const sample = (p, e) => {
+    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const q of list.length ? list : [e]) p.hist.push({ x: q.clientX, y: q.clientY, t: q.timeStamp || e.timeStamp });
+    const last = p.hist[p.hist.length - 1];
+    while (p.hist.length > 2 && last.t - p.hist[0].t > 250) p.hist.shift();
+    return last;
+  };
+  /* a flick, as of the samples so far: far enough, and fast enough over its last moment. After a finger has rested, its first move is
+     taken to have started just before it was seen */
+  const flickOf = p => {
+    const h = p.hist,
+      last = h[h.length - 1];
+    let ref = h.find(q => last.t - q.t <= 110);
+    if (ref === last) ref = h[h.length - 2];
+    if (!ref) return null;
+    const rested = h.length === 2 && last.t - ref.t > 140,
+      dt = Math.max(8, rested ? Math.min(last.t - ref.t, 40) : last.t - ref.t),
+      dx = last.x - ref.x,
+      dy = last.y - ref.y,
+      dist = Math.hypot(dx, dy),
+      need = Math.max(36, minDim() * 0.09);
+    return dist >= need && dist / dt >= need / 110 ? flickDir(dx, dy) : null;
+  };
   window.addEventListener('pointermove', e => {
     const p = touch.get(e.pointerId);
     if (!p || p.swallow) return;
     const now = performance.now(),
-      cx = e.clientX,
-      cy = e.clientY,
-      el = now - p.t,
+      last = sample(p, e),
+      cx = last.x,
+      cy = last.y,
+      el = last.t - p.hist0,
       d = Math.hypot(cx - p.x0, cy - p.y0);
-    // where the finger was a moment ago (or, if it had been still, where it last rested)
-    const ref = p.hist.find(q => now - q.t <= 100) || p.hist[p.hist.length - 1];
-    p.hist.push({ x: cx, y: cy, t: now });
-    while (p.hist.length > 2 && now - p.hist[0].t > 200) p.hist.shift();
     /* a press that moves fast is a flick: it swings at once, that way, with no charge. One that moves slowly is a drag (for the first
        finger; a second finger only swings) */
     if (p.state === 'press') {
-      const fdx = cx - ref.x,
-        fdy = cy - ref.y;
-      if (Math.hypot(fdx, fdy) >= Math.max(30, minDim() * 0.075)) {
+      const dir = flickOf(p);
+      if (dir) {
         p.state = 'done';
-        flick(e.pointerId, flickDir(fdx, fdy));
+        flick(e.pointerId, dir);
         if (p.lead) G.stick = [0, 0];
         return;
       }
@@ -402,15 +433,15 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       p.y += (dy / l) * (l - reach * 1.6);
     }
     // a sudden burst mid-drag is a dash that way
-    const h0 = p.hist.find(h => now - h.t <= 90) || p.hist[0],
-      fdt = (now - h0.t) / 1000,
+    const h0 = p.hist.find(h => last.t - h.t <= 90) || p.hist[0],
+      fdt = (last.t - h0.t) / 1000,
       fx_ = cx - h0.x,
       fy_ = cy - h0.y,
       sp = fdt > 0.015 ? Math.hypot(fx_, fy_) / fdt : 0;
     if (el > 260 && sp > Math.max(900, minDim() * 2.6) && G.dashCool <= 0) {
       const l2 = Math.hypot(fx_, fy_);
       G.dashReq = [-fy_ / l2, fx_ / l2];
-      p.hist = [{ x: cx, y: cy, t: now }];
+      p.hist = [last];
     }
   });
   const lift = e => {
@@ -419,8 +450,12 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     touch.delete(e.pointerId);
     if (p.swallow) return;
     if (p.lead) G.stick = [0, 0];
-    // a press that ends where it began: a plain swing, as strong as the charge it built
-    if (p.state === 'press') release(e.pointerId, null);
+    if (p.state !== 'press') return;
+    // a flick so quick that no move was seen before the finger left; otherwise a plain swing, as strong as the charge it built
+    sample(p, e);
+    const dir = flickOf(p);
+    if (dir) flick(e.pointerId, dir);
+    else release(e.pointerId, null);
   };
   window.addEventListener('pointerup', lift);
   window.addEventListener('pointercancel', lift);
