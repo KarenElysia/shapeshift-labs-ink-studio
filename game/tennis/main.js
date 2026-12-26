@@ -51,6 +51,7 @@
   let W = 0,
     H = 0,
     inkScale = 1, // (the words and lines are drawn at the screen's own resolution, in art pixels scaled up)
+    inkUsed = true,
     tall = true;
   function fit() {
     const cw = window.innerWidth,
@@ -64,6 +65,7 @@
     inkEl.width = Math.round((W * px) / dpr * Math.min(dpr, 2));
     inkEl.height = Math.round((H * px) / dpr * Math.min(dpr, 2));
     inkScale = inkEl.width / W;
+    inkUsed = true;
     for (const c of [view, inkEl]) {
       c.style.width = (W * px) / dpr + 'px';
       c.style.height = (H * px) / dpr + 'px';
@@ -360,6 +362,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         touch.set(e.pointerId, { swallow: true });
         return;
       }
+      // (the first finger down means no other is: forget any whose lifting was never heard)
+      if (e.isPrimary) touch.clear();
       const now = performance.now(),
         lead = ![...touch.values()].some(p => p.lead);
       touch.set(e.pointerId, {
@@ -394,13 +398,13 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     let ref = h.find(q => last.t - q.t <= 110);
     if (ref === last) ref = h[h.length - 2];
     if (!ref) return null;
-    const rested = h.length === 2 && last.t - ref.t > 140,
+    const rested = h.length === 2 && last.t - ref.t > 300, // (held still a while, as for a charge: not just a gap between moves)
       dt = Math.max(8, rested ? Math.min(last.t - ref.t, 40) : last.t - ref.t),
       dx = last.x - ref.x,
       dy = last.y - ref.y,
       dist = Math.hypot(dx, dy),
-      need = Math.max(36, minDim() * 0.09);
-    return dist >= need && dist / dt >= need / 110 ? flickDir(dx, dy) : null;
+      need = Math.max(30, minDim() * 0.075);
+    return dist >= need && dist / dt >= need / 100 ? flickDir(dx, dy) : null;
   };
   window.addEventListener('pointermove', e => {
     const p = touch.get(e.pointerId);
@@ -417,12 +421,15 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       const dir = flickOf(p);
       if (dir) {
         p.state = 'done';
+        p.doneAt = last;
         flick(e.pointerId, dir);
         if (p.lead) G.stick = [0, 0];
         return;
       }
-      if (p.lead && d > 16 && el > 90) toDrag(p, e.pointerId);
+      if (p.lead && d > 16 && el > 60) toDrag(p, e.pointerId);
     }
+    // a flick that carries on into a slide: the finger is moving the player after all
+    if (p.state === 'done' && p.lead && last.t - p.doneAt.t > 160 && Math.hypot(cx - p.doneAt.x, cy - p.doneAt.y) > 24) toDrag(p, e.pointerId);
     if (p.state !== 'drag') return;
     const dx = cx - p.x,
       dy = cy - p.y,
@@ -1290,8 +1297,13 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         return [Math.max(0.3, d - 3), d + 32];
       })()
     });
+    // the layer over the picture is drawn only while it has something on it (it is drawn large, for smooth words, and costs a phone)
+    const busy = G.lines > 0 || G.fever > 0 || G.charge > 0 || G.words.length > 0;
+    if (!busy && !inkUsed) return;
+    inkUsed = busy;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, inkEl.width, inkEl.height);
+    if (!busy) return;
     ctx.setTransform(inkScale, 0, 0, inkScale, 0, 0);
     if (G.lines > 0) INK.lines(W, H, G.focus, Math.min(1, G.lines / 0.3), lineSeed);
     else if (G.fever > 0 && frame % 3 === 0) INK.lines(W, H, [W / 2, H * 0.42], 0.15, lineSeed); // (a fever keeps a faint rush going)
