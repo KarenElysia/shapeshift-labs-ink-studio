@@ -15,7 +15,7 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
       title: 'Street Tennis',
       files: ['tennis/court.js', 'tennis/main.js'],
       hint: '左半分で移動、右半分で打つ',
-      extra: `<div id="cams" role="group" aria-label="カメラ">${['俯瞰', '背中', '鑑賞']
+      extra: `<div id="cams" role="group" aria-label="カメラ">${['全体', '背中', '鑑賞']
         .map((l, i) => `<button type="button" data-cam="${i}" aria-pressed="false" title="${i + 1}キー"><b>${i + 1}</b>${l}</button>`)
         .join('')}<button type="button" id="sound" aria-pressed="true">音 ON</button></div>
 <div class="row2"><button type="button" id="bgm" class="look" aria-pressed="true">BGM ON</button><button type="button" id="look" class="look" title="Vキー">画風</button></div>

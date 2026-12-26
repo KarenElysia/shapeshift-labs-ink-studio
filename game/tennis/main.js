@@ -27,7 +27,7 @@
       eye: CAM.tall.eye,
       target: CAM.tall.target
     }),
-    VIEWS = ['俯瞰', '背中', '鑑賞'],
+    VIEWS = ['全体', '背中', '鑑賞'],
     INK = makeInk(ctx),
     SND = makeSound('street-tennis-sound'),
     rnd = (a, b) => a + (b - a) * Math.random(),
