@@ -152,6 +152,24 @@ const THINGS = {
       { c: [0.32, 0.22, 0], r: [0.09, 0.04, 0.07], n: 10, col: lit => (lit > 0.4 ? 25 : 24) },
       { c: [-0.26, 0.1, 0], r: [0.1, 0.07, 0.1], n: 10, col: lit => (lit > 0.5 ? 27 : 26) }
     ]
+  },
+  /* a bomb: set THINGS.bomb.blink true to have it flash red (its fuse is the game's to keep) */
+  bomb: {
+    name: 'bomb',
+    r: 0.24,
+    heavy: 1.1,
+    bounce: 0.6,
+    blink: false,
+    parts: [
+      {
+        c: [0, 0, 0],
+        r: 0.24,
+        n: 46,
+        col: lit => (THINGS.bomb.blink ? (lit > 0.5 ? 24 : 23) : lit > 0.85 ? 16 : lit > 0.55 ? 14 : lit > 0.3 ? 2 : 1)
+      },
+      { c: [0, 0.25, 0], r: [0.07, 0.04, 0.07], n: 6, col: lit => (lit > 0.5 ? 14 : 1) },
+      { c: [0.03, 0.32, 0], r: [0.025, 0.06, 0.025], n: 4, col: () => 22 }
+    ]
   }
 };
 if (typeof module !== 'undefined') module.exports = { makeThing, turn, THINGS };
