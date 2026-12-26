@@ -192,9 +192,10 @@
   <li><b>フリック↓</b>ロブ。相手が前なら決まる。返されても浮き球</li>
   <li><b>フリック←</b>スライス。左へ曲がり滑る。返球が遅れる</li>
   <li><b>フリック→</b>トップスピン。右へ曲がり跳ねる。コンボ+2</li>
-  <li><b>長押し→離す</b>溜め打ち（フリックなし）。高い球はスマッシュ</li>
+  <li><b>長押し→離す</b>溜め打ち。高い球はスマッシュ</li>
+  <li><b>長押し→フリック</b>溜めた分だけ強い技になる</li>
 </ul>
-<p class="keys">打つ操作はすべて画面の右半分です。フリックは弾いた瞬間に打ちます（溜めなし）。PC：矢印キーで移動、スペースで打つ（長押しで溜め）、I・K・J・Lで↑↓←→の打ち方、Shiftでダッシュ</p>
+<p class="keys">打つ操作はすべて画面の右半分です。フリックは弾いた瞬間に打ちます。PC：矢印キーで移動、スペースで打つ（長押しで溜め）、I・K・J・Lで↑↓←→の打ち方、Shiftでダッシュ</p>
 ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       $('pg').textContent = 'タップでスタート';
     } else {
@@ -312,8 +313,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
 
   // ------------------------------------------------------------ input
   /* The screen is in two halves, so that moving is never taken for a swing. The left half moves: drag to move, and a sudden burst while
-     dragging is a dash; it never swings. The right half swings: tap, or hold and let go to charge, or flick for a shot at once and
-     uncharged: up a drive, down a lob, left a slice, right a topspin. */
+     dragging is a dash; it never swings. The right half swings: tap, or hold and let go to charge, or flick for a shot at once: up a
+     drive, down a lob, left a slice, right a topspin. Held a while and then flicked, the shot is a stronger one. */
   const touch = new Map(),
     minDim = () => Math.min(window.innerWidth, window.innerHeight),
     flickDir = (dx, dy) => (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'up' : 'down');
@@ -328,11 +329,13 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     G.holdOwner = null;
     G.charge = 0;
   };
-  /* a flicked shot: at once, uncharged */
+  /* a flicked shot: at once. Flicked straight away it is uncharged; held first and then flicked, it carries the charge */
   const flick = (id, dir) => {
-    dropHold(id);
+    const own = id === 'key' ? 'key:plain' : id,
+      power = G.holdOwner === own && G.charge > 0.3 ? G.charge : 0;
+    dropHold(own);
     G.tap = true;
-    G.tapPower = 0;
+    G.tapPower = power;
     G.tapDir = dir;
   };
   /* the swing asked for when a press ends: its power is the charge it built */
@@ -879,7 +882,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       st = w.ch.st,
       sw = sweet(w),
       mine = w.name === 'me',
-      power = mine && !w.dir ? w.power : 0,
+      power = mine ? w.power : 0,
       diving = st.dash > 0 || G.t - G.dashAt < 0.3,
       reach = (mine && diving ? 2.2 : 1.35) + power * 0.25,
       high = 2.3 + (st.y > 0.25 ? 1.0 : 0) + power * 0.4;
@@ -900,7 +903,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
         good = clamp(1 - Math.abs(early) * 0.9 - Math.abs(wide) * 0.45, 0, 1),
         tz = clamp(-early * 1.9 - wide * 1.5 + st.z * 0.25, -CZ + 0.4, CZ - 0.4),
         front = clamp((st.x + 5.5) / 3.5, 0, 1), // up at the net it goes down steeper and sooner
-        smash = b.p[1] > 1.55 && power > 0.3,
+        smash = b.p[1] > 1.55 && power > 0.3 && !w.dir,
         hot = G.fever > 0 ? 0.85 : 1,
         time = Math.max(0.4, (1.04 - 0.42 * good) * (1 - 0.22 * front) * (1 - 0.4 * power) * hot),
         dir = smash ? null : w.dir;
@@ -908,19 +911,19 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
          right a topspin (bends right and kicks up) */
       b.bounceK = 1;
       if (smash) send(b, 3 + 2.6 * good, tz, Math.max(0.4, 0.55 - 0.12 * power));
-      else if (dir === 'up') send(b, 5.4 + 1.2 * good + 0.3 * power, tz * 0.6, Math.max(0.34, time * 0.68));
-      else if (dir === 'down') send(b, 6.5 + 0.6 * good, tz * 0.7, 1.45 + 0.15 * good);
+      else if (dir === 'up') send(b, 5.4 + 1.2 * good + 0.3 * power, tz * 0.6, Math.max(0.34 - 0.08 * power, time * 0.68));
+      else if (dir === 'down') send(b, 6.5 + 0.6 * good + 0.3 * power, tz * (0.7 + 0.5 * power), 1.45 + 0.15 * good + 0.25 * power);
       else if (dir === 'left' || dir === 'right') {
         const sd = dir === 'left' ? -1 : 1;
-        send(b, 4.2 + 2 * good, sd * (1.3 + 1.1 * good), time * 1.1, sd * (7 + 5 * power));
-        b.bounceK = sd < 0 ? 0.42 : 1.32;
+        send(b, 4.2 + 2 * good, sd * (1.3 + 1.1 * good + 0.3 * power), time * 1.1, sd * (7 + 9 * power));
+        b.bounceK = sd < 0 ? 0.42 - 0.2 * power : 1.32 + 0.28 * power;
       } else send(b, 2.6 + 3.9 * good - 0.8 * front + power * 0.5, tz, time);
       b.shot = smash ? 'smash' : dir || 'flat';
       b.chance = false;
       b.winner =
         (power >= 0.75 && good >= 0.4) || (smash && power > 0.45) || (G.fever > 0 && good > 0.8) || (dir === 'down' && rival.st.x < 4.3 && good > 0.3);
       big = good > 0.8 || power >= 0.6 || smash || (dir === 'up' && good > 0.6);
-      label = smash ? 'SMASH!' : dir ? SHOTS[dir] + '!' : diving ? 'DIVE!' : power >= 0.75 ? 'POWER!' : good > 0.8 ? 'NICE!' : '';
+      label = smash ? 'SMASH!' : dir ? (power > 0 ? 'POWER ' : '') + SHOTS[dir] + '!' : diving ? 'DIVE!' : power >= 0.75 ? 'POWER!' : good > 0.8 ? 'NICE!' : '';
       if (diving && dir) label = 'DIVE ' + label;
       G.combo += dir === 'right' ? 2 : 1;
       // the longer it goes, the more of the town comes to watch
@@ -1013,7 +1016,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       attack = o.want && w.cool <= 0;
       power = w.next;
       if (attack && isMe) w.dir = [null, null, 'up', 'down', 'left', 'right'][Math.floor(Math.random() * 6)]; // (the demo shows them all)
-      if (w.dir) power = 0;
+      if (w.dir && Math.random() < 0.5) power = 0;
       if (o.dive && w.dcool <= 0 && st.dash <= 0) {
         w.inp.face = o.dir;
         w.inp.dash = true;

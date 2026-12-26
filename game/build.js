@@ -25,7 +25,7 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
 <div id="watch" class="hud chip" hidden></div>
 <div id="guide" class="hud chip" aria-label="打ち方">
   <p class="pad"><b>左半分</b>移動</p>
-  <p><b>右タップ</b>打つ</p><p><b>右長押し</b>溜め打ち</p>
+  <p><b>右タップ</b>打つ</p><p><b>右長押し</b>溜め打ち</p><p><b>溜め→はじく</b>強い技</p>
   <p class="fl"><b>右ではじく</b><span>↑ドライブ</span><span>↓ロブ</span><span>←スライス</span><span>→スピン</span></p>
   <p class="pc">PC：スペース／I K J L</p>
 </div>
