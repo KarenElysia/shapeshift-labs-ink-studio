@@ -7,8 +7,11 @@ const fs = require('fs'),
 const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif \(typeof module[^\n]*\n?$/, '\n'),
   ENGINE = ['engine/paint.js', 'engine/things.js', 'engine/ink.js', 'engine/renderer.js', 'town.js', 'kid.js', 'life.js'],
   PAGES = {
-    street: { title: 'Street Slugger', files: ['street/scene.js', 'street/main.js'], hint: '画面をタップ / スペースキーで打ち返す', tally: 'HIT' },
+    street: {
+      search: 'A painted street seen from behind a kid with a bat. Tap to hit back the balls that fly in, with a flash, speed lines and comic words at each hit. Brush-stroke, pixel-art look in a bright town, by day or at dusk.',
+      title: 'Street Slugger', files: ['street/scene.js', 'street/main.js'], hint: '画面をタップ / スペースキーで打ち返す', tally: 'HIT' },
     tennis: {
+      search: 'A tennis score attack on a court chalked on a painted street. Drag to move, tap to swing, hold to charge a smash, flick to dash; hit back balls, ducks, melons and bombs, build combos and a fever. Brush-stroke look with a moving town, four camera angles and day or dusk.',
       title: 'Street Tennis',
       files: ['tennis/court.js', 'tennis/main.js'],
       hint: 'ドラッグで移動、タップで打つ',
@@ -64,6 +67,7 @@ for (const [name, page] of Object.entries(PAGES)) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>${page.title}</title>
+<meta name="claude:search" content="${page.search}">
 <style>
   :root { --ink: #2a4478; --paper: #fffaf0; --sun: #ffd23c; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #7ccdea; touch-action: none; user-select: none; -webkit-user-select: none; }
