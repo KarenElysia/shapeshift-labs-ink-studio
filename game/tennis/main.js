@@ -117,6 +117,9 @@
     tap: false, // a swing asked for, with the power it was charged to
     tapPower: 0,
     tapDir: null,
+    replay: null, // the point being shown again
+    replayDue: null,
+    hitAt: 0,
     holdFrom: null, // when the press that is charging began (ms), or null
     holdOwner: null,
     charge: 0,
@@ -227,6 +230,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     G.kind = 0;
     G.overIn = 0;
     G.queued = null;
+    forget();
     const b = G.ball;
     b.on = false;
     b.th.write(b.p, turn(b.ax, 0), false);
@@ -303,6 +307,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       say(why || 'MISS', at, { size: 1.1, life: 0.9, max: 0.9, col: RED });
     } else {
       gain(why === 'BOOM!' ? 800 : 500, [at[0], at[1] + 0.5, at[2]]);
+      if (playing()) G.replayDue = { at: G.t + 0.6, point: G.t, hit: G.hitAt };
       court.life.cheer();
       sfx(why === 'BOOM!' ? 'boom' : 'winner');
       sfx('cheer');
@@ -354,6 +359,11 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     e => {
       if (e.target && e.target.closest && e.target.closest('button')) return;
       e.preventDefault();
+      if (G.replay) {
+        skipReplay();
+        touch.set(e.pointerId, { swallow: true });
+        return;
+      }
       if (!playing()) {
         tryStart();
         touch.set(e.pointerId, { swallow: true });
@@ -466,6 +476,11 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
   const KEYS = { ArrowUp: 'f', KeyW: 'f', ArrowDown: 'b', KeyS: 'b', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r' },
     SHOT_KEYS = { Space: 'plain', Enter: 'plain', KeyZ: 'plain', KeyI: 'up', KeyK: 'down', KeyJ: 'left', KeyL: 'right' };
   window.addEventListener('keydown', e => {
+    if (G.replay && /^(Space|Enter|Escape|Key[ZIJKLX]|Shift(Left|Right))$/.test(e.code)) {
+      e.preventDefault();
+      if (!e.repeat) skipReplay();
+      return;
+    }
     if (KEYS[e.code]) {
       G.keys[KEYS[e.code]] = true;
       e.preventDefault();
@@ -573,6 +588,17 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     e.currentTarget.blur();
   });
   setSound();
+  const setMusic = () => {
+    $('bgm').textContent = SND.musicOn ? 'BGM ON' : 'BGM OFF';
+    $('bgm').setAttribute('aria-pressed', SND.musicOn ? 'true' : 'false');
+  };
+  $('bgm').addEventListener('click', e => {
+    SND.toggleMusic();
+    setMusic();
+    sfx('click', null, true);
+    e.currentTarget.blur();
+  });
+  setMusic();
   const setView = i => {
     G.view = (i + VIEWS.length) % VIEWS.length;
     camButtons.forEach((b, k) => b.setAttribute('aria-pressed', k === G.view ? 'true' : 'false'));
@@ -932,6 +958,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       if (OPT.crowd && G.combo >= 12 && G.combo - (dir === 'right' ? 2 : 1) < 12)
         say('人が集まってきた!', [st.x + 1, 2.8, st.z], { size: 0.8, life: 1.2, max: 1.2, col: '#146b78' });
       G.hits++;
+      G.hitAt = G.t;
       G.maxCombo = Math.max(G.maxCombo, G.combo);
       if (big) G.bigAt = G.t;
       gain(
@@ -1081,6 +1108,156 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     if (ch.striking()) strike(w);
   }
 
+  // ------------------------------------------------------------ the replay
+  /* While a game goes on, the players, what is in the air and the sparks are noted 24 times a second (the last few seconds are kept).
+     When a point is won, the three seconds before it are shown again: slow at the winning stroke, from low and close eyes, with the
+     town moving on behind. A tap goes straight back to the game. */
+  const RATE = 24,
+    KEEP = 90, // frames held: a little under four seconds
+    FIRST = court.hero * 16,
+    SIZE = world.count * 16 - FIRST,
+    tape = [];
+  let taped = 0,
+    tapedAt = -1;
+  function record() {
+    if (G.t - tapedAt < 1 / RATE && G.t >= tapedAt) return;
+    tapedAt = G.t;
+    const f = tape[taped % KEEP] || (tape[taped % KEEP] = { data: new Float32Array(SIZE) });
+    f.data.set(world.data.subarray(FIRST));
+    f.t = G.t;
+    f.ball = G.ball.p.slice();
+    f.me = [me.st.x, me.st.z];
+    f.rival = [rival.st.x, rival.st.z];
+    taped++;
+  }
+  const forget = () => {
+    taped = 0;
+    G.replayDue = null;
+  };
+  function startReplay() {
+    const due = G.replayDue,
+      frames = [];
+    G.replayDue = null;
+    for (let i = Math.max(0, taped - KEEP); i < taped; i++) {
+      const f = tape[i % KEEP];
+      if (f.t >= due.point - 3 && f.t <= G.t) frames.push(f);
+    }
+    if (frames.length < RATE) return;
+    G.replay = {
+      frames,
+      t: frames[0].t,
+      end: frames[frames.length - 1].t,
+      hit: Math.max(frames[0].t + 0.3, due.hit),
+      point: due.point,
+      real: 0,
+      i: 0,
+      flash: 0,
+      me: frames[0].me,
+      live: world.data.slice(FIRST) // (put back afterwards)
+    };
+    G.words = [];
+    G.lines = G.shake = G.punch = G.flash = 0;
+    G.stick = [0, 0];
+    G.holdFrom = G.holdOwner = null;
+    G.charge = 0;
+    G.tap = false;
+    G.queued = G.dashReq = null;
+    SND.hum(0);
+    sfx('dash');
+    document.body.classList.add('replaying');
+  }
+  function endReplay() {
+    world.data.set(G.replay.live, FIRST);
+    G.replay = null;
+    G.eye = null;
+    G.director.cut = true;
+    G.lines = G.flash = 0;
+    forget();
+    document.body.classList.remove('replaying');
+  }
+  const skipReplay = () => {
+    if (G.replay && G.replay.real > 0.45) endReplay();
+  };
+  function stepReplay(dt) {
+    const P = G.replay,
+      was = P.t,
+      speed = Math.abs(P.t - P.hit) < 0.14 ? 0.28 : P.t > P.point - 0.25 ? 0.55 : 1.05;
+    P.real += dt;
+    P.t += dt * speed;
+    SND.music('replay');
+    if (was < P.hit && P.t >= P.hit) {
+      sfx('big', 0.8);
+      P.flash = 0.09;
+      G.lines = 0.7;
+      G.focus = [W / 2, H * 0.48];
+    }
+    if (was < P.point && P.t >= P.point) {
+      sfx('winner');
+      sfx('cheer');
+      G.lines = 0.5;
+      G.focus = [W / 2, H * 0.48];
+    }
+    P.flash = Math.max(0, P.flash - dt);
+    G.flash = P.flash > 0 ? 1 : 0;
+    G.lines = Math.max(0, G.lines - dt);
+    // the moment between two notes of the tape
+    const F = P.frames;
+    while (P.i < F.length - 2 && F[P.i + 1].t <= P.t) P.i++;
+    const a = F[P.i],
+      b = F[P.i + 1] || a,
+      u = b.t > a.t ? clamp((P.t - a.t) / (b.t - a.t), 0, 1) : 0,
+      out = world.data;
+    out.set(a.data, FIRST);
+    for (let k = 0; k < SIZE; k += 16)
+      if (a.data[k + 1] > -30 && b.data[k + 1] > -30)
+        for (let c = 0; c < 3; c++) {
+          const d = b.data[k + c] - a.data[k + c];
+          if (d < 0.8 && d > -0.8) out[FIRST + k + c] = a.data[k + c] + d * u;
+        }
+    court.life.update(dt * speed, G.t + (P.t - P.end));
+    const mix = (p, q) => p.map((v, n) => v + (q[n] - v) * u);
+    P.me = mix(a.me, b.me);
+    G.eye = replayEye(P, mix(a.ball, b.ball), P.me);
+    if (P.t >= P.end + 0.1) endReplay();
+  }
+  /* four eyes, one after another: low and circling the player as they wind up; close at their feet for the stroke; behind the thing as
+     it flies; and down on the ground where it lands, looking back */
+  function replayEye(P, ball, m) {
+    const since = P.t - P.hit;
+    if (since < -0.5) {
+      const a = 2.5 + (since + 1.6) * 0.55;
+      return {
+        eye: [m[0] + Math.cos(a) * 3.6, 0.7, m[1] + Math.sin(a) * 3.6],
+        target: [m[0] + 0.6, 1.0, m[1]],
+        fov: tall ? 54 : 42,
+        near: 0.6
+      };
+    }
+    if (since < 0.14) {
+      const k = clamp((since + 0.5) / 0.64, 0, 1);
+      return {
+        eye: [m[0] + 2.9 - 0.7 * k, 0.4, m[1] + 1.9 - 0.4 * k],
+        target: [m[0] + 0.2, 1.05, m[1] + 0.1],
+        fov: (tall ? 52 : 40) - 8 * k,
+        near: 0.5
+      };
+    }
+    if (P.t < P.point - 0.3)
+      return {
+        eye: [ball[0] - 2.6, Math.max(0.7, ball[1] + 0.7), ball[2] + 0.5],
+        target: [ball[0] + 2.2, Math.max(0.3, ball[1] - 0.2), ball[2]],
+        fov: tall ? 64 : 50,
+        near: 0.6
+      };
+    const k = clamp((P.t - P.point + 0.3) / 0.9, 0, 1);
+    return {
+      eye: [clamp(ball[0] + 2.8, -CX, CX + 1.2), 0.45 + 1.4 * k, clamp(ball[2] - 2.2, -4.2, 4.2)],
+      target: [ball[0] - 0.6, 0.6, ball[2] + 0.2],
+      fov: tall ? 56 : 44,
+      near: 0.6
+    };
+  }
+
   // ------------------------------------------------------------ the frame
   let last = 0,
     fpsT = 0,
@@ -1088,6 +1265,8 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     frame = 0,
     lineSeed = 1;
   function step(dt) {
+    if (G.replay) return stepReplay(dt);
+    SND.music(G.mode === 'over' ? 'over' : G.fever > 0 ? 'fever' : 'play');
     if (G.stop > 0) {
       G.stop -= dt;
       G.flash = G.stop > 0.03 ? 1 : 0;
@@ -1141,6 +1320,10 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     }
     court.life.update(dt, G.t);
     fx.update(dt);
+    if (playing()) {
+      record();
+      if (G.replayDue && G.t >= G.replayDue.at) startReplay();
+    }
     G.shake = Math.max(0, G.shake - dt * 3.2);
     G.punch = Math.max(0, G.punch - dt * 2.2);
     G.lines = Math.max(0, G.lines - dt);
@@ -1287,12 +1470,13 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       flashCols: sky().flash,
       shake: [Math.sin(frame * 2.7) * sk, Math.cos(frame * 3.9) * sk],
       deep: (() => {
-        const d = Math.hypot(me.st.x - eye[0], 1 - eye[1], me.st.z - eye[2]);
+        const at = G.replay ? G.replay.me : [me.st.x, me.st.z],
+          d = Math.hypot(at[0] - eye[0], 1 - eye[1], at[1] - eye[2]);
         return [Math.max(0.3, d - 3), d + 32];
       })()
     });
     // the layer over the picture is drawn only while it has something on it (it is drawn large, for smooth words, and costs a phone)
-    const busy = G.lines > 0 || G.fever > 0 || G.charge > 0 || G.words.length > 0;
+    const busy = !!G.replay || G.lines > 0 || G.fever > 0 || G.charge > 0 || G.words.length > 0;
     if (!busy && !inkUsed) return;
     inkUsed = busy;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1318,6 +1502,27 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       ctx.stroke();
     }
     INK.words(W, H, G.words);
+    if (G.replay) frameReplay();
+  }
+  /* the replay's frame: bars above and below, its name, and how to leave */
+  function frameReplay() {
+    const bar = Math.round(H * 0.085 * clamp(G.replay.real * 5, 0, 1)),
+      font = px => `900 ${Math.round(px)}px "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", sans-serif`;
+    ctx.fillStyle = '#14204a';
+    ctx.fillRect(0, 0, W, bar);
+    ctx.fillRect(0, H - bar, W, bar);
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.font = font(H * 0.032);
+    ctx.fillStyle = frame % 40 < 28 ? '#ff4d67' : '#14204a';
+    ctx.beginPath();
+    ctx.arc(W * 0.07, bar * 0.6, H * 0.008, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fffaf0';
+    ctx.fillText('REPLAY', W * 0.11, bar * 0.6);
+    ctx.textAlign = 'center';
+    ctx.font = font(H * 0.019);
+    ctx.fillText('タップでスキップ', W / 2, H - bar / 2);
   }
   function tick(now) {
     const dt = Math.min(0.05, (now - last) / 1000 || 0.016);

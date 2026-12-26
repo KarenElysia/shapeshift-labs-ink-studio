@@ -18,7 +18,7 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
       extra: `<div id="cams" role="group" aria-label="カメラ">${['俯瞰', '背中', '鑑賞']
         .map((l, i) => `<button type="button" data-cam="${i}" aria-pressed="false" title="${i + 1}キー"><b>${i + 1}</b>${l}</button>`)
         .join('')}<button type="button" id="sound" aria-pressed="true">音 ON</button></div>
-<button type="button" id="look" class="look" title="Vキー">画風</button>
+<div class="row2"><button type="button" id="bgm" class="look" aria-pressed="true">BGM ON</button><button type="button" id="look" class="look" title="Vキー">画風</button></div>
 <div id="status" class="hud chip"><span id="lives"></span><span id="lv"></span></div>
 <div id="gauge" aria-label="フィーバーゲージ"><i></i><b>FEVER</b></div>
 <div id="combo" class="hud"></div>
@@ -118,8 +118,10 @@ for (const [name, page] of Object.entries(PAGES)) {
   #cams button { font: inherit; font-size: 12px; color: var(--ink); background: var(--paper); border: 3px solid var(--ink); border-radius: 0;
     padding: 5px 7px; box-shadow: 3px 3px 0 var(--ink); cursor: pointer; display: flex; gap: 4px; align-items: baseline; }
   #cams button b { font-size: 10px; opacity: 0.6; }
-  .look { position: fixed; z-index: 2; right: max(16px, env(safe-area-inset-right)); top: calc(max(14px, env(safe-area-inset-top)) + 88px);
-    font: inherit; font-size: 12px; color: var(--ink); background: var(--paper); border: 3px solid var(--ink); border-radius: 0;
+  .row2 { position: fixed; z-index: 2; right: max(16px, env(safe-area-inset-right)); top: calc(max(14px, env(safe-area-inset-top)) + 88px);
+    display: flex; gap: 6px; }
+  body.replaying .hud, body.replaying #gauge, body.replaying #cams, body.replaying #hour, body.replaying .row2 { visibility: hidden; }
+  .look { font: inherit; font-size: 12px; color: var(--ink); background: var(--paper); border: 3px solid var(--ink); border-radius: 0;
     padding: 5px 8px; box-shadow: 3px 3px 0 var(--ink); cursor: pointer; }
   .look:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
   .look:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }

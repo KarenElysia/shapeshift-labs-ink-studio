@@ -3,15 +3,23 @@
      const SND = makeSound(key)       key: where on/off is remembered in the browser
      SND.play(name, arg)              one of SOUNDS below; arg is a pitch or a count where a sound takes one
      SND.hum(level)                   a rising tone while something charges: 0 stops it
-     SND.toggle()  SND.on             sound on or off */
+     SND.toggle()  SND.on             sound on or off
+     SND.music(mode)                  the tune that goes round: 'play', 'fever' (busier), 'replay' (muffled), 'over' (quiet)
+     SND.toggleMusic()  SND.musicOn   the tune on or off, apart from the other sounds */
 function makeSound(key) {
   let ac = null,
     out = null,
     noise = null,
     hum = null,
-    on = true;
+    on = true,
+    tune = true,
+    mode = 'play',
+    band = null, // { gain, filter }: where the tune goes
+    next = 0,
+    step = 0;
   try {
     on = localStorage.getItem(key) !== 'off';
+    tune = localStorage.getItem(key + '-bgm') !== 'off';
   } catch (e) {
     /* (on, if the browser keeps nothing) */
   }
@@ -28,6 +36,16 @@ function makeSound(key) {
       noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
       const d = noise.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const gain = ac.createGain(),
+        filter = ac.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 12000;
+      gain.gain.value = tune ? 0.5 : 0;
+      filter.connect(gain);
+      gain.connect(out);
+      band = { gain, filter };
+      setInterval(play, 40);
+      document.addEventListener('visibilitychange', () => (document.hidden ? ac.suspend() : ac.resume()));
     }
     if (ac.state === 'suspended') ac.resume();
   };
@@ -49,7 +67,7 @@ function makeSound(key) {
     if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + dur);
     env(g, t, o.vol || 0.2, o.att || 0.005, dur);
     osc.connect(g);
-    g.connect(out);
+    g.connect(o.bus || out);
     osc.start(t);
     osc.stop(t + dur + 0.05);
   };
@@ -69,10 +87,80 @@ function makeSound(key) {
     env(g, t, o.vol || 0.2, o.att || 0.005, dur);
     src.connect(f);
     f.connect(g);
-    g.connect(out);
+    g.connect(o.bus || out);
     src.start(t, Math.random() * 0.5);
     src.stop(t + dur + 0.05);
   };
+  /* ---------------- the tune: our own, eight bars of swung pop-funk going round. Drums, a bouncing bass, chord stabs and a melody,
+     each note booked a little ahead of its time */
+  const BPM = 108,
+    STEP = 60 / BPM / 4, // a sixteenth
+    hz = m => 440 * Math.pow(2, (m - 69) / 12),
+    // [bass note, chord] a bar
+    BARS = [
+      [43, [58, 62, 65, 69]],
+      [36, [58, 60, 64, 69]],
+      [41, [57, 60, 64, 69]],
+      [38, [57, 60, 65, 69]],
+      [46, [57, 62, 65, 69]],
+      [45, [55, 60, 64, 67]],
+      [43, [58, 62, 65, 70]],
+      [36, [58, 62, 64, 67]]
+    ],
+    // the melody: for each bar, [sixteenth, note, how many sixteenths]
+    TUNE = [
+      [[0, 74, 2], [3, 77, 1], [4, 79, 2], [7, 77, 1], [10, 74, 3]],
+      [[0, 72, 2], [2, 74, 1], [4, 76, 3], [10, 79, 2], [13, 76, 2]],
+      [[0, 81, 3], [4, 79, 1], [6, 76, 2], [8, 72, 4]],
+      [[2, 74, 1], [3, 76, 1], [4, 77, 2], [8, 74, 2], [11, 72, 3]],
+      [[0, 74, 2], [3, 77, 1], [4, 81, 2], [7, 82, 1], [10, 81, 3]],
+      [[0, 79, 2], [4, 76, 2], [7, 79, 1], [8, 76, 2], [12, 72, 3]],
+      [[0, 74, 1], [2, 77, 1], [4, 82, 3], [8, 81, 1], [10, 79, 1], [12, 77, 2]],
+      [[0, 76, 2], [3, 74, 1], [6, 72, 2], [10, 70, 1], [12, 69, 1], [14, 72, 2]]
+    ];
+  function book(n, when) {
+    const bar = Math.floor(n / 16) % BARS.length,
+      i = n % 16,
+      [root, chord] = BARS[bar],
+      at = when - ac.currentTime + (i % 2 ? STEP * 0.22 : 0), // (the swing)
+      o = x => Object.assign({ at, bus: band.filter }, x),
+      hot = mode === 'fever';
+    // drums
+    if (i === 0 || i === 7 || i === 10 || (hot && i === 4)) tone(130, 0.14, o({ type: 'sine', vol: 0.5, to: 45 }));
+    if (i === 4 || i === 12) {
+      hiss(0.12, o({ f: 1800, q: 0.7, vol: 0.2 }));
+      tone(190, 0.08, o({ type: 'triangle', vol: 0.14, to: 120 }));
+    }
+    if (i % 2 === 0 || hot) hiss(i === 14 ? 0.14 : 0.03, o({ f: 8000, q: 1.4, vol: i % 4 === 2 ? 0.09 : 0.05 }));
+    // bass: root, octave, fifth, seventh, and a step into the next bar
+    const low = { 0: 0, 3: 12, 6: 7, 8: 0, 11: 10, 14: -1 }[i];
+    if (low !== undefined) {
+      const m = i === 14 ? BARS[(bar + 1) % BARS.length][0] - 1 : root + low;
+      tone(hz(m), STEP * 1.7, o({ type: 'square', vol: 0.085 }));
+      tone(hz(m), STEP * 2.2, o({ type: 'sine', vol: 0.2 }));
+    }
+    // chords, chopped short off the beat
+    if (i === 2 || i === 7 || i === 10) for (const m of chord) tone(hz(m), STEP * (i === 10 ? 1.8 : 1), o({ type: 'triangle', vol: 0.05 }));
+    // melody
+    for (const [at16, m, len] of TUNE[bar])
+      if (at16 === i) {
+        tone(hz(m), STEP * len * 0.95, o({ type: 'square', vol: 0.045, att: 0.012 }));
+        if (hot) tone(hz(m + 12), STEP * len * 0.8, o({ type: 'triangle', vol: 0.06 }));
+      }
+  }
+  function play() {
+    if (!ac || ac.state !== 'running' || !on || !tune) {
+      next = 0;
+      return;
+    }
+    // (fallen behind, as after a pause: start again from now instead of playing what was missed all at once)
+    if (next < ac.currentTime - 0.1) next = ac.currentTime + 0.05;
+    while (next < ac.currentTime + 0.2) {
+      book(step, next);
+      next += STEP;
+      step++;
+    }
+  }
   const notes = (list, step, o) => list.forEach((n, i) => tone(n, (o && o.dur) || step * 1.6, Object.assign({}, o, { at: i * step })));
   const SOUNDS = {
     hit: p => {
@@ -162,6 +250,25 @@ function makeSound(key) {
       }
       hum.osc.frequency.setTargetAtTime(160 + 520 * level, ac.currentTime, 0.04);
       hum.g.gain.setTargetAtTime(0.03 + 0.04 * level, ac.currentTime, 0.04);
+    },
+    get musicOn() {
+      return tune;
+    },
+    music(m) {
+      if (m === mode || !band) return;
+      mode = m;
+      band.filter.frequency.setTargetAtTime(m === 'replay' ? 750 : 12000, ac.currentTime, 0.12);
+      if (tune) band.gain.gain.setTargetAtTime(m === 'over' ? 0.22 : 0.5, ac.currentTime, 0.2);
+    },
+    toggleMusic() {
+      tune = !tune;
+      try {
+        localStorage.setItem(key + '-bgm', tune ? 'on' : 'off');
+      } catch (e) {
+        /* (it stays as chosen for this visit) */
+      }
+      if (band) band.gain.gain.value = tune ? 0.5 : 0;
+      return tune;
     },
     toggle() {
       on = !on;
