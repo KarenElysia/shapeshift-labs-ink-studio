@@ -1725,6 +1725,8 @@
       },
       total,
       rig: NR,
+      // where its bones are now, for a host that draws it as a mesh: M a 3 by 3 (rows) and T a move for each
+      bones: () => ({ M: BM, T: BT }),
       height: H,
       reach,
       st,
