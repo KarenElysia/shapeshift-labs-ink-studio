@@ -89,6 +89,6 @@ function makeCourt(kit, o) {
   rival.st.x = 5;
   rival.st.face = Math.PI;
   me.st.born = rival.st.born = 1;
-  return { world, me, rival, things, fx, town, life, hero, props: town.props, dyn, CX, CZ, NET, themes: { day: TOWN_PAL, dusk: TOWN_DUSK, night: TOWN_NIGHT } };
+  return { world, meAt, rivalAt, sun: T.SUN, me, rival, things, fx, town, life, hero, props: town.props, dyn, CX, CZ, NET, themes: { day: TOWN_PAL, dusk: TOWN_DUSK, night: TOWN_NIGHT } };
 }
 if (typeof module !== 'undefined') module.exports = { makeCourt };

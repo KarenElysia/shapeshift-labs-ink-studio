@@ -7,6 +7,7 @@ Draws an ink-studio world in real time as brush strokes. Four plain scripts, loa
 | `paint.js` | `makePaint(B)`: `stroke`, `paint` (a flat patch), `blob` (a ball of dabs), and `SHADE` for shadows drawn as dots. |
 | `things.js` | `makeThing(B, T, spec)`: a small group of dabs written again each frame wherever it is, with its shadow. `THINGS` has a ball, a melon and a duck. `turn(axis, angle)`. |
 | `renderer.js` | `makeRenderer(canvas, world, { props, dyn, eye, target })`: blended strokes with bristles and dry ends, an ink line round what moves, and a flat-colour frame for the moment of a hit. |
+| `actors.js` | `makeActors(gl, data)`: skinned characters as cel-shaded meshes with an ink line, drawn over the painted world from `draw`'s `over`, hidden where the world stands nearer. |
 | `ink.js` | `makeInk(ctx)`: speed lines and words on a second canvas. |
 | `sound.js` | `makeSound(key)`: small sounds made with Web Audio (hits, bounces, whooshes, chimes, a charging hum), started by the first tap or key, with on and off remembered. |
 

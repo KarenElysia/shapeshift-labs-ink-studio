@@ -10,7 +10,8 @@
                        there are no groups) everything is drawn in the order it was made: sky first, then the ground
        hero            optional: from here on what moves stays in the picture at the moment of a hit (dyn, if not given)
        eye, target     the way the eye looks until sort is told otherwise
-     r.resize(w, h)                       the size of the picture in art pixels
+     r.resize(w, h, px)                   the size of the picture in art pixels, and canvas pixels to one of them (1)
+     r.draw({ ..., skip, over })           skip: [a0, a1, b0, b1] two runs of splats left out; over(c): drawn onto the canvas after
      r.upload(first, count)               send rows of world.data again (what moved)
      r.sort(eye, target)                  put what is sorted in order again for an eye looking this way (after upload)
      r.draw({ eye, target, fov, time, pal, flash, flashCols, shake, deep, near, style })
@@ -18,7 +19,7 @@
        loud and thickly outlined), 3 pixel (the palette with ordered dither and lines)   near: nothing that stands (from props on) nearer the eye than this is drawn   deep: [near, far] of what moves, for the lines inside it
      r.project(p)                         a point of the world on the picture: [x, y, depth] in art pixels (y down) */
 function makeRenderer(canvas, world, lay) {
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { antialias: lay.aa !== false, alpha: false, depth: true, powerPreference: 'high-performance' });
   if (!gl) throw new Error('WebGL2 is needed');
   const sh = (type, src) => {
     const s = gl.createShader(type);
@@ -60,6 +61,7 @@ uniform int u_style;                // 0 brush, 1 cel, 2 poster, 3 pixel (see dr
 uniform uint u_dyn;                 // from here on a splat is of something that moves: it is outlined
 uniform uint u_hero;                // from here on it is still there at the moment of a hit
 uniform uint u_props;               // from here on u_near applies: scenery before it is always drawn
+uniform uvec4 u_skip;               // two runs of splats left out (figures drawn as meshes instead)
 uniform uint u_walls;               // before this, sky and ground: no lines are drawn round them
 uniform float u_near0;
 uniform vec2 u_deep;                // how far off the nearest and the farthest of those may be
@@ -72,6 +74,7 @@ flat out vec4 v_t;                  // cut squared, how long for its width, larg
 flat out vec3 v_mu, v_m0, v_m1, v_m2;
 float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 void main() {
+  if ((a_idx >= u_skip.x && a_idx < u_skip.y) || (a_idx >= u_skip.z && a_idx < u_skip.w)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   int row = int(a_idx >> 8u), at = int(a_idx & 255u) * 4;
   vec4 a_p = texelFetch(u_data, ivec2(at, row), 0), a_c0 = texelFetch(u_data, ivec2(at + 1, row), 0),
        a_c1 = texelFetch(u_data, ivec2(at + 2, row), 0), a_m = texelFetch(u_data, ivec2(at + 3, row), 0);
@@ -292,6 +295,19 @@ void main() {
 }`
   );
 
+  const blit = program(
+    `#version 300 es
+precision highp float;
+layout(location=0) in vec2 a_corner;
+void main() { gl_Position = vec4(a_corner, 0.0, 1.0); }`,
+    `#version 300 es
+precision highp float;
+uniform sampler2D u_tex;
+uniform float u_px;
+out vec4 o_col;
+void main() { o_col = texelFetch(u_tex, min(ivec2(gl_FragCoord.xy / u_px), textureSize(u_tex, 0) - 1), 0); }`
+  );
+
   // ------------------------------------------------------------ what is sent to the card
   const N = world.count,
     ROW = 256,
@@ -382,17 +398,24 @@ void main() {
     H = 0,
     fbo = null,
     colTex = null,
-    idTex = null;
-  function resize(w, h) {
-    if (w === W && h === H) return;
+    idTex = null,
+    outTex = null,
+    outFbo = null,
+    PX = 1; // canvas pixels to an art pixel
+  function resize(w, h, px) {
+    px = px || 1;
+    if (w === W && h === H && px === PX) return;
     W = w;
     H = h;
-    canvas.width = w;
-    canvas.height = h;
+    PX = px;
+    canvas.width = w * px;
+    canvas.height = h * px;
     if (fbo) {
       gl.deleteFramebuffer(fbo);
       gl.deleteTexture(colTex);
       gl.deleteTexture(idTex);
+      gl.deleteFramebuffer(outFbo);
+      gl.deleteTexture(outTex);
     }
     const tex = () => {
       const t = gl.createTexture();
@@ -411,6 +434,10 @@ void main() {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, colTex, 0);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, idTex, 0);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    outTex = tex();
+    outFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, outTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -503,6 +530,8 @@ void main() {
       gl.uniform1f(splat.u.u_near, o.near || NEAR);
       gl.uniform1f(splat.u.u_near0, NEAR);
       gl.uniform1ui(splat.u.u_props, lay.props);
+      const skip = o.skip || [0, 0, 0, 0];
+      gl.uniform4ui(splat.u.u_skip, skip[0], skip[1], skip[2], skip[3]);
       gl.uniform1ui(splat.u.u_walls, lay.walls === undefined ? lay.props : lay.walls);
       gl.uniform1f(splat.u.u_time, o.time || 0);
       gl.uniform3f(splat.u.u_fog, fog.start, fog.end || fog.start + 1, fog.max);
@@ -518,7 +547,7 @@ void main() {
       gl.bindVertexArray(vao);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, drawn);
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
       gl.viewport(0, 0, W, H);
       gl.disable(gl.BLEND);
       gl.useProgram(post.p);
@@ -542,7 +571,19 @@ void main() {
       gl.uniform2i(post.u.u_shake, Math.round(sk[0]), Math.round(sk[1]));
       gl.bindVertexArray(pvao);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, W * PX, H * PX);
+      gl.useProgram(blit.p);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, outTex);
+      gl.uniform1i(blit.u.u_tex, 0);
+      gl.uniform1f(blit.u.u_px, PX);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.bindVertexArray(null);
+      // what is drawn over the small picture, at the canvas's own grain
+      if (o.over)
+        o.over({ view, focal, W, H, px: PX, deep, idTex, near: o.near || NEAR, flash: o.flash || 0, eye: o.eye, ink: rgb(pal[1]), shake: sk });
     }
   };
 }

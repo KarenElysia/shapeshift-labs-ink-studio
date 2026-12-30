@@ -24,10 +24,18 @@
       props: court.props,
       dyn: court.dyn,
       hero: court.hero,
+      aa: q.get('aa') !== '0', // (?aa=0: without smoothed edges, for a slow phone)
       eye: CAM.tall.eye,
       target: CAM.tall.target
     }),
     VIEWS = ['全体', '背中', '鑑賞'],
+    /* the two players are drawn as meshes (game/assets/kid.py), each in their own colours, moved by the same bones as their splats */
+    ACT = makeActors(R.gl, KID_MESH),
+    DRESS = [
+      ACT.colors({ skin: 0xf6bd92, blush: 0xee8f86, hair: 0x4e2c63, hoodie: 0xffc83a, trim: 0xfff3d8, shorts: 0x1f9d9f, shortsTrim: 0x6fdcc8, shoe: 0xe23a4e, white: 0xfffaf0, cap: 0xe23a4e, capTrim: 0xa81f3f, eyeWhite: 0xffffff, iris: 0x8a4a28, ink: 0x2a1c40, mouth: 0xb03644, pack: 0x22a6a6, packDark: 0x157585, frame: 0xe23a4e, grip: 0x34345a, string: 0xfffdf5, stripe: 0xe23a4e, sole: 0x565680 }),
+      ACT.colors({ skin: 0xd9996c, blush: 0xd4766a, hair: 0xe0622c, hoodie: 0xf26fa6, trim: 0xfff3f8, shorts: 0x37599f, shortsTrim: 0x8fb4f0, shoe: 0x22a6a6, white: 0xfffaf0, cap: 0x22a6a6, capTrim: 0x156b78, eyeWhite: 0xffffff, iris: 0x1f7a72, ink: 0x2a1c40, mouth: 0xa03040, pack: 0x7a52c4, packDark: 0x533592, frame: 0x22a6a6, grip: 0x34345a, string: 0xfffdf5, stripe: 0x22a6a6, sole: 0x565680 })
+    ],
+    SKIP = [court.meAt, court.meAt + court.me.rig, court.rivalAt, court.rivalAt + court.rival.rig],
     INK = makeInk(ctx),
     SND = makeSound('street-tennis-sound'),
     rnd = (a, b) => a + (b - a) * Math.random(),
@@ -61,7 +69,9 @@
     const px = Math.max(1, Math.round((chh * dpr * (LOOKS[look].coarse || 1)) / (tall ? 420 : 300)));
     W = Math.ceil((cw * dpr) / px);
     H = Math.ceil((chh * dpr) / px);
-    R.resize(W, H);
+    const fine = Math.min(px, 3);
+    R.resize(W, H, fine);
+    view.style.imageRendering = fine === px ? 'pixelated' : 'auto';
     inkEl.width = Math.round((W * px) / dpr * Math.min(dpr, 2));
     inkEl.height = Math.round((H * px) / dpr * Math.min(dpr, 2));
     inkScale = inkEl.width / W;
@@ -1124,6 +1134,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     tapedAt = G.t;
     const f = tape[taped % KEEP] || (tape[taped % KEEP] = { data: new Float32Array(SIZE) });
     f.data.set(world.data.subarray(FIRST));
+    f.bones = pose();
     f.t = G.t;
     f.ball = G.ball.p.slice();
     f.me = [me.st.x, me.st.z];
@@ -1217,6 +1228,7 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     court.life.update(dt * speed, G.t + (P.t - P.end));
     const mix = (p, q) => p.map((v, n) => v + (q[n] - v) * u);
     P.me = mix(a.me, b.me);
+    P.bones = a.bones.map((p, n) => mix(p, b.bones[n]));
     G.eye = replayEye(P, mix(a.ball, b.ball), P.me);
     if (P.t >= P.end + 0.1) endReplay();
   }
@@ -1257,6 +1269,16 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
       near: 0.6
     };
   }
+
+  // ------------------------------------------------------------ the players' bones, as the mesh takes them
+  const pose = () =>
+    [me, rival].map(ch => {
+      const { M, T } = ch.bones(),
+        a = new Float32Array(120);
+      for (let b = 0; b < 10; b++)
+        for (let r = 0; r < 3; r++) a.set([M[b][r * 3], M[b][r * 3 + 1], M[b][r * 3 + 2], T[b][r]], b * 12 + r * 4);
+      return a;
+    });
 
   // ------------------------------------------------------------ the frame
   let last = 0,
@@ -1458,7 +1480,20 @@ ${G.best ? `<p class="best">ベスト <b>${fmt(G.best)}</b></p>` : ''}`;
     }
     const sk = G.shake * G.shake * 4;
     if (frame % 2 === 0) lineSeed = 1 + Math.floor(Math.random() * 1e6);
+    const bones = (G.replay && G.replay.bones) || pose(),
+      pal = sky().pal,
+      white = [(pal[6] >> 16) & 255, (pal[6] >> 8) & 255, pal[6] & 255].map((v, i) => v / [255, 250, 240][i]);
     R.draw({
+      skip: SKIP,
+      over: c => {
+        c.sun = court.sun;
+        // the hour's light on them: the colour white has become
+        c.tint = white.map(v => Math.min(1.02, 0.25 + 0.75 * v));
+        ACT.draw(c, [
+          { colors: DRESS[0], bones: bones[0] },
+          { colors: DRESS[1], bones: bones[1] }
+        ]);
+      },
       eye,
       target: tgt,
       fov: G.eye.fov - 5 * k - (G.charge > 0 ? 4 * G.charge : 0),

@@ -5,7 +5,7 @@ const fs = require('fs'),
   path = require('path'),
   studio = require('../index.js');
 const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif \(typeof module[^\n]*\n?$/, '\n'),
-  ENGINE = ['engine/paint.js', 'engine/things.js', 'engine/ink.js', 'engine/renderer.js', 'engine/sound.js', 'town.js', 'kid.js', 'life.js'],
+  ENGINE = ['engine/paint.js', 'engine/things.js', 'engine/ink.js', 'engine/renderer.js', 'engine/actors.js', 'engine/sound.js', 'town.js', 'kid.js', 'life.js'],
   PAGES = {
     street: {
       search: 'A painted street seen from behind a kid with a bat. Tap to hit back the balls that fly in, with a flash, speed lines and comic words at each hit. Brush-stroke, pixel-art look in a bright town, by day or at dusk.',
@@ -13,7 +13,7 @@ const src = f => fs.readFileSync(path.join(__dirname, f), 'utf8').replace(/\nif 
     tennis: {
       search: 'A tennis score attack on a court chalked on a painted street. Drag on the left half to move, tap the right half to swing, flick up, down, left or right for a drive, lob, slice or topspin, hold to charge a smash; hit back balls, ducks, melons and bombs, build combos and a fever. Brush-stroke look with a moving town, a broadcast-style watching camera and day or dusk.',
       title: 'Street Tennis',
-      files: ['tennis/court.js', 'tennis/main.js'],
+      files: ['assets/kid.mesh.js', 'tennis/court.js', 'tennis/main.js'],
       hint: '左半分で移動、右半分で打つ',
       extra: `<div id="cams" role="group" aria-label="カメラ">${['全体', '背中', '鑑賞']
         .map((l, i) => `<button type="button" data-cam="${i}" aria-pressed="false" title="${i + 1}キー"><b>${i + 1}</b>${l}</button>`)
