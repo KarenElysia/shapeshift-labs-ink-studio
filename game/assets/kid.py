@@ -436,8 +436,10 @@ def legs():
     lathe([(0.425, 0.0, 0.168, 0.232), (0.46, 0.003, 0.176, 0.240), (0.515, 0.004, 0.174, 0.236)], 'shorts', ROOT, 36, bottom=True)
     for s, leg in ((-1, LEGL), (1, LEGR)):
         z = s * 0.118
-        tube([(0.0, 0.485, z), (0.004, 0.405, z * 1.06), (0.008, 0.335, z * 1.10)], [0.118, 0.118, 0.108], 'shorts', HEM, 22, caps=False)
-        tube([(0.008, 0.352, z * 1.09), (0.009, 0.325, z * 1.11)], [0.117, 0.116], 'shortsTrim', HEM, 22, caps=False)
+        # the shorts go with the hips at the top and with the leg lower down (not with the hem, which trails on its spring)
+        cloth = lambda p, leg=leg: (ROOT, leg, min(1.0, max(0.0, (0.47 - p.y) / 0.10)))
+        tube([(0.0, 0.485, z), (0.004, 0.405, z * 1.06), (0.008, 0.335, z * 1.10)], [0.118, 0.118, 0.108], 'shorts', cloth, 22, caps=False)
+        tube([(0.008, 0.352, z * 1.09), (0.009, 0.325, z * 1.11)], [0.117, 0.116], 'shortsTrim', cloth, 22, caps=False)
         tube([(0.0, 0.415, s * 0.115), (0.008, 0.315, s * 0.122), (0.0, 0.215, s * 0.130), (0.0, 0.130, s * 0.135)],
              [0.068, 0.066, 0.058, 0.052], 'skin', leg, 18, caps=False)
         ball((0.035, 0.315, s * 0.122), (0.028, 0.035, 0.036), 'skin', leg, 2, outline=False)  # knee
